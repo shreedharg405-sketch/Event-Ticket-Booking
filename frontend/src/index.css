@@ -5,6 +5,13 @@
 @layer base {
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #ffffff;
+    color: #0f172a;
   }
 }
 
+@layer utilities {
+  .gold-shimmer-border {
+    background: linear-gradient(90deg, #b8860b, #e3c36d, #c79224, #f7efd2, #a97319);
+  }
+}

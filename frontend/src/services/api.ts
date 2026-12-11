@@ -1,9 +1,14 @@
 import type {
+  AdminBookingsSummary,
   AuthResponse,
   BookingItem,
   EventFormValues,
   EventItem,
-  EventSearchParams
+  EventSearchParams,
+  EventSeatItem,
+  PaymentItem,
+  TicketItem,
+  TicketWithEventItem
 } from '../types';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
@@ -57,6 +62,7 @@ export const api = {
 
   searchEvents(token: string, params: EventSearchParams) {
     const query = new URLSearchParams();
+    if (params.q) query.set('q', params.q);
     if (params.name) query.set('name', params.name);
     if (params.venue) query.set('venue', params.venue);
     if (params.category) query.set('category', params.category);
@@ -70,6 +76,26 @@ export const api = {
     return request<{ events: EventItem[] }>(
       `/events/search${qs ? `?${qs}` : ''}`,
       {},
+      token
+    );
+  },
+
+  getEventSeats(token: string, eventId: number) {
+    return request<{ seats: EventSeatItem[] }>(`/events/${eventId}/seats`, {}, token);
+  },
+
+  holdSeats(token: string, eventId: number, seatIds: number[]) {
+    return request<{
+      booking: BookingItem;
+      event: EventItem;
+      seats: EventSeatItem[];
+      holdExpiresAt: string;
+    }>(
+      `/events/${eventId}/hold-seats`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ seatIds })
+      },
       token
     );
   },
@@ -117,12 +143,75 @@ export const api = {
     );
   },
 
-  bookTickets(token: string, eventId: number, tickets: number) {
-    return request<{ booking: BookingItem; event: EventItem }>(
+  bookTickets(token: string, eventId: number, tickets: number, seatIds?: number[]) {
+    return request<{ booking: BookingItem; event: EventItem; tickets: TicketItem[] }>(
       `/events/${eventId}/book`,
       {
         method: 'POST',
-        body: JSON.stringify({ tickets })
+        body: JSON.stringify(seatIds ? { tickets, seatIds } : { tickets })
+      },
+      token
+    );
+  },
+
+  createPaymentOrder(token: string, bookingId: number) {
+    return request<{
+      payment: PaymentItem;
+      keyId: string;
+      currency: string;
+      mode: 'test_sandbox' | 'razorpay_live_test';
+    }>(
+      '/payments/create-order',
+      {
+        method: 'POST',
+        body: JSON.stringify({ bookingId })
+      },
+      token
+    );
+  },
+
+  verifyPayment(
+    token: string,
+    payload: {
+      bookingId: number;
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      razorpaySignature: string;
+    }
+  ) {
+    return request<{
+      booking: BookingItem;
+      payment: PaymentItem;
+      tickets: TicketItem[];
+    }>(
+      '/payments/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      token
+    );
+  },
+
+  simulateTestPayment(
+    token: string,
+    payload: {
+      bookingId: number;
+      razorpayOrderId: string;
+      outcome: 'success' | 'failure';
+    }
+  ) {
+    return request<{
+      booking?: BookingItem;
+      payment?: PaymentItem;
+      tickets?: TicketItem[];
+      failed?: boolean;
+      message?: string;
+    }>(
+      '/payments/simulate-test',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
       },
       token
     );
@@ -140,6 +229,42 @@ export const api = {
       },
       token
     );
+  },
+
+  getMyTickets(token: string) {
+    return request<{ tickets: TicketWithEventItem[] }>('/tickets/me', {}, token);
+  },
+
+  validateTicket(token: string, ticketCode: string) {
+    return request<{
+      valid: boolean;
+      reason?: string;
+      ticket: TicketWithEventItem;
+    }>(
+      '/tickets/validate',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ticketCode })
+      },
+      token
+    );
+  },
+
+  checkInTicket(token: string, ticketId: number) {
+    return request<{ ticket: TicketWithEventItem }>(
+      `/tickets/${ticketId}/check-in`,
+      {
+        method: 'POST'
+      },
+      token
+    );
+  },
+
+  getAdminBookings(token: string) {
+    return request<{ summary: AdminBookingsSummary; bookings: BookingItem[] }>(
+      '/admin/bookings',
+      {},
+      token
+    );
   }
 };
-

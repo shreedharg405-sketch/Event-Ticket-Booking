@@ -68,10 +68,10 @@ export const MyBookingsPage: React.FC<MyBookingsPageProps> = ({ onNotify }) => {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+        <h1 className="text-2xl font-extrabold tracking-tight text-[#4A0E17] sm:text-3xl">
           My Bookings
         </h1>
-        <p className="mt-1 text-sm text-slate-400">
+        <p className="mt-1 text-sm text-stone-500">
           Review your confirmed tickets and manage upcoming reservations.
         </p>
       </div>
@@ -81,17 +81,17 @@ export const MyBookingsPage: React.FC<MyBookingsPageProps> = ({ onNotify }) => {
           {[1, 2].map((n) => (
             <div
               key={n}
-              className="h-32 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60"
+              className="h-32 animate-pulse rounded-2xl border border-stone-200 bg-stone-100"
             />
           ))}
         </div>
       ) : bookings.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-16 text-center">
-          <Ticket className="mb-3 h-10 w-10 text-slate-600" />
-          <h3 className="text-lg font-semibold text-slate-200">
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#D4AF37]/50 bg-stone-50 px-6 py-16 text-center">
+          <Ticket className="mb-3 h-10 w-10 text-[#B8860B]" />
+          <h3 className="text-lg font-semibold text-[#4A0E17]">
             No bookings yet
           </h3>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-stone-500">
             Head over to Upcoming Events to reserve your first tickets!
           </p>
         </div>
@@ -107,50 +107,56 @@ export const MyBookingsPage: React.FC<MyBookingsPageProps> = ({ onNotify }) => {
             return (
               <div
                 key={booking.id}
-                className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-lg sm:flex-row sm:items-center"
+                className="flex flex-col justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm transition hover:border-[#D4AF37]/60 sm:flex-row sm:items-center"
               >
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
+                    <span className="rounded-md border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-2 py-0.5 font-mono text-xs font-semibold text-[#8A610C]">
                       {booking.event.eventCode}
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide ${
                         booking.status === 'confirmed'
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-rose-500/15 text-rose-300'
+                          ? 'border-[#D4AF37]/50 bg-[#D4AF37]/15 text-[#855C0B]'
+                          : 'border-[#7B1E2B]/30 bg-[#7B1E2B]/10 text-[#7B1E2B]'
                       }`}
                     >
                       {booking.status}
                     </span>
-                    <span className="text-xs text-slate-500">
+                    <span className="text-xs text-stone-400">
                       Booked {bookedDate.toLocaleString()}
                     </span>
                   </div>
 
-                  <h3 className="text-lg font-bold text-white">
+                  <h3 className="text-lg font-bold text-stone-900">
                     {booking.event.name}
                   </h3>
 
-                  <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-400">
+                  {booking.seats && booking.seats.length > 0 && (
+                    <p className="text-xs font-semibold text-[#7B1E2B]">
+                      Seats: {booking.seats.map((s) => s.seatLabel).join(', ')}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-stone-600">
                     <span className="inline-flex items-center gap-1.5">
-                      <MapPin className="h-4 w-4 text-indigo-400" />
+                      <MapPin className="h-4 w-4 text-[#B8860B]" />
                       {booking.event.venue}
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <Calendar className="h-4 w-4 text-indigo-400" />
+                      <Calendar className="h-4 w-4 text-[#B8860B]" />
                       {eventDate.toLocaleString()}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-6 border-t border-slate-800 pt-4 sm:border-t-0 sm:pt-0">
+                <div className="flex items-center justify-between gap-6 border-t border-stone-100 pt-4 sm:border-t-0 sm:pt-0">
                   <div className="text-left sm:text-right">
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs font-medium text-stone-500">
                       {booking.tickets}{' '}
                       {booking.tickets === 1 ? 'Ticket' : 'Tickets'}
                     </p>
-                    <p className="text-xl font-extrabold text-white">
+                    <p className="text-xl font-extrabold text-[#4A0E17]">
                       ${booking.totalPrice.toFixed(2)}
                     </p>
                   </div>
@@ -160,7 +166,7 @@ export const MyBookingsPage: React.FC<MyBookingsPageProps> = ({ onNotify }) => {
                       type="button"
                       disabled={cancellingId === booking.id}
                       onClick={() => handleCancel(booking)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#7B1E2B]/40 bg-[#7B1E2B]/5 px-4 py-2 text-sm font-semibold text-[#7B1E2B] transition hover:bg-[#7B1E2B] hover:text-white disabled:opacity-60"
                     >
                       <XCircle className="h-4 w-4" />
                       {cancellingId === booking.id ? 'Cancelling...' : 'Cancel'}
@@ -175,4 +181,3 @@ export const MyBookingsPage: React.FC<MyBookingsPageProps> = ({ onNotify }) => {
     </div>
   );
 };
-

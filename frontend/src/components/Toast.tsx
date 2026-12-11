@@ -20,14 +20,14 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
           key={toast.id}
           className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium shadow-xl backdrop-blur-md ${
             toast.type === 'success'
-              ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200'
-              : 'border-rose-500/40 bg-rose-950/90 text-rose-200'
+              ? 'border-[#D4AF37]/60 bg-white text-[#4A0E17]'
+              : 'border-[#7B1E2B]/40 bg-[#7B1E2B] text-white'
           }`}
         >
           {toast.type === 'success' ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#B8860B]" />
           ) : (
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#F3D88C]" />
           )}
           <span>{toast.text}</span>
           <button
@@ -42,4 +42,3 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
     </div>
   );
 };
-

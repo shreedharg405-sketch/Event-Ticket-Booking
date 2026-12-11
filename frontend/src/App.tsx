@@ -3,8 +3,11 @@ import { AuthForm } from './components/AuthForm';
 import { Navbar, type ActiveTab } from './components/Navbar';
 import { ToastContainer } from './components/Toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AdminBookingsPage } from './pages/AdminBookingsPage';
 import { EventsDashboard } from './pages/EventsDashboard';
 import { MyBookingsPage } from './pages/MyBookingsPage';
+import { MyTicketsPage } from './pages/MyTicketsPage';
+import { ValidatorPage } from './pages/ValidatorPage';
 import type { ToastMessage } from './types';
 
 const AppShell: React.FC = () => {
@@ -29,14 +32,19 @@ const AppShell: React.FC = () => {
       {!token ? (
         <AuthForm onNotify={notify} />
       ) : (
-        <div className="min-h-screen bg-slate-950 text-slate-100">
+        <div className="min-h-screen overflow-x-hidden bg-white text-stone-900">
           <Navbar activeTab={activeTab} onChangeTab={setActiveTab} />
-          <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-            {activeTab === 'events' ? (
-              <EventsDashboard onNotify={notify} />
-            ) : (
-              <MyBookingsPage onNotify={notify} />
+          <main className="mx-auto max-w-7xl px-3.5 py-5 sm:px-6 sm:py-8 lg:px-8">
+            {activeTab === 'events' && (
+              <EventsDashboard
+                onNotify={notify}
+                onNavigateTickets={() => setActiveTab('tickets')}
+              />
             )}
+            {activeTab === 'bookings' && <MyBookingsPage onNotify={notify} />}
+            {activeTab === 'tickets' && <MyTicketsPage onNotify={notify} />}
+            {activeTab === 'validator' && <ValidatorPage onNotify={notify} />}
+            {activeTab === 'admin' && <AdminBookingsPage onNotify={notify} />}
           </main>
         </div>
       )}
@@ -54,4 +62,3 @@ export function App() {
 }
 
 export default App;
-
