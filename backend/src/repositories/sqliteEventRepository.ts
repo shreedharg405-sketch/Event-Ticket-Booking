@@ -1,4 +1,4 @@
-import type { SqliteDatabase } from '../db/database';
+import { generateSeatLabel, type SqliteDatabase } from '../db/database';
 import type {
   CreateEventInput,
   Event,
@@ -17,6 +17,7 @@ export function mapEventRow(row: Record<string, unknown>): Event {
     dateTime: String(row.date_time),
     ticketPrice: Number(row.ticket_price),
     seatsAvailable: Number(row.seats_available),
+    totalSeats: Number(row.total_seats ?? row.seats_available),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at)
   };
@@ -28,8 +29,8 @@ export class SqliteEventRepository implements IEventRepository {
   create(input: CreateEventInput): Event {
     const now = new Date().toISOString();
     const stmt = this.db.prepare(
-      `INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, total_seats, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     const result = stmt.run(
       input.eventCode,
@@ -39,11 +40,20 @@ export class SqliteEventRepository implements IEventRepository {
       input.dateTime,
       input.ticketPrice,
       input.seatsAvailable,
+      input.seatsAvailable,
       now,
       now
     );
 
-    const created = this.findById(Number(result.lastInsertRowid));
+    const eventId = Number(result.lastInsertRowid);
+    const insertSeat = this.db.prepare(
+      `INSERT INTO event_seats (event_id, seat_label, status) VALUES (?, ?, 'AVAILABLE')`
+    );
+    for (let i = 0; i < input.seatsAvailable; i += 1) {
+      insertSeat.run(eventId, generateSeatLabel(i));
+    }
+
+    const created = this.findById(eventId);
     if (!created) {
       throw new Error('Failed to retrieve newly created event');
     }
@@ -51,9 +61,7 @@ export class SqliteEventRepository implements IEventRepository {
   }
 
   findById(id: number): Event | null {
-    const row = this.db
-      .prepare('SELECT * FROM events WHERE id = ?')
-      .get(id);
+    const row = this.db.prepare('SELECT * FROM events WHERE id = ?').get(id);
     return row ? mapEventRow(row) : null;
   }
 
@@ -81,6 +89,14 @@ export class SqliteEventRepository implements IEventRepository {
     if (!filters.includePast) {
       clauses.push('date_time > ?');
       params.push(nowIso);
+    }
+
+    if (filters.q) {
+      const pattern = `%${filters.q.trim().toLowerCase()}%`;
+      clauses.push(
+        '(LOWER(name) LIKE ? OR LOWER(venue) LIKE ? OR LOWER(category) LIKE ? OR LOWER(event_code) LIKE ?)'
+      );
+      params.push(pattern, pattern, pattern, pattern);
     }
 
     if (filters.name) {
@@ -175,5 +191,28 @@ export class SqliteEventRepository implements IEventRepository {
 
     return this.findById(id);
   }
-}
 
+  syncAvailableSeatsCount(eventId: number): Event | null {
+    const now = new Date().toISOString();
+    const countRow = this.db
+      .prepare(
+        `SELECT
+           SUM(CASE WHEN status = 'AVAILABLE' THEN 1 ELSE 0 END) AS available_count,
+           COUNT(*) AS total_count
+         FROM event_seats
+         WHERE event_id = ?`
+      )
+      .get(eventId);
+
+    const available = Number(countRow?.available_count ?? 0);
+    const total = Number(countRow?.total_count ?? 0);
+
+    this.db
+      .prepare(
+        `UPDATE events SET seats_available = ?, total_seats = ?, updated_at = ? WHERE id = ?`
+      )
+      .run(available, total, now, eventId);
+
+    return this.findById(eventId);
+  }
+}

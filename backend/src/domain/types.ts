@@ -1,6 +1,12 @@
-export type UserRole = 'user' | 'admin';
+export type UserRole = 'user' | 'admin' | 'validator';
 
-export type BookingStatus = 'confirmed' | 'cancelled';
+export type BookingStatus = 'pending_payment' | 'confirmed' | 'cancelled' | 'expired';
+
+export type SeatStatus = 'AVAILABLE' | 'HELD' | 'BOOKED';
+
+export type PaymentStatus = 'CREATED' | 'AUTHORIZED' | 'CAPTURED' | 'FAILED' | 'REFUNDED';
+
+export type TicketStatus = 'ACTIVE' | 'CANCELLED';
 
 export interface User {
   id: number;
@@ -34,8 +40,19 @@ export interface Event {
   dateTime: string;
   ticketPrice: number;
   seatsAvailable: number;
+  totalSeats: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface EventSeat {
+  id: number;
+  eventId: number;
+  seatLabel: string;
+  status: SeatStatus;
+  bookingId: number | null;
+  holdExpiresAt: string | null;
+  heldByCurrentUser?: boolean;
 }
 
 export interface CreateEventInput {
@@ -51,6 +68,7 @@ export interface CreateEventInput {
 export type UpdateEventInput = Partial<CreateEventInput>;
 
 export interface EventSearchFilters {
+  q?: string;
   name?: string;
   venue?: string;
   category?: string;
@@ -71,7 +89,37 @@ export interface Booking {
   status: BookingStatus;
 }
 
-export interface BookingWithEvent extends Booking {
-  event: Event;
+export interface Payment {
+  id: number;
+  bookingId: number;
+  razorpayOrderId: string;
+  paymentId: string | null;
+  amountPaise: number;
+  status: PaymentStatus;
+  createdAt: string;
+  updatedAt: string;
 }
 
+export interface Ticket {
+  id: number;
+  bookingId: number;
+  bookingSeatId: number;
+  seatLabel: string;
+  ticketCode: string;
+  qrCodeDataUrl: string;
+  checkedInAt: string | null;
+  status: TicketStatus;
+  createdAt: string;
+}
+
+export interface TicketWithEvent extends Ticket {
+  event: Event;
+  bookingStatus: BookingStatus;
+}
+
+export interface BookingWithEvent extends Booking {
+  event: Event;
+  seats: EventSeat[];
+  payment: Payment | null;
+  ticketsList: Ticket[];
+}

@@ -1,0 +1,143 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  user
+  admin
+  validator
+}
+
+enum SeatStatus {
+  AVAILABLE
+  HELD
+  BOOKED
+}
+
+enum BookingStatus {
+  pending_payment
+  confirmed
+  cancelled
+  expired
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum TicketStatus {
+  ACTIVE
+  CANCELLED
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  name         String
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  role         UserRole  @default(user)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  bookings     Booking[]
+
+  @@map("users")
+}
+
+model Event {
+  id             Int         @id @default(autoincrement())
+  eventCode      String      @unique @map("event_code")
+  name           String
+  venue          String
+  category       String
+  dateTime       DateTime    @map("date_time")
+  ticketPrice    Decimal     @map("ticket_price") @db.Decimal(10, 2)
+  seatsAvailable Int         @map("seats_available")
+  totalSeats     Int         @map("total_seats")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+  seats          EventSeat[]
+  bookings       Booking[]
+
+  @@map("events")
+}
+
+model EventSeat {
+  id            Int           @id @default(autoincrement())
+  eventId       Int           @map("event_id")
+  seatLabel     String        @map("seat_label")
+  status        SeatStatus    @default(AVAILABLE)
+  bookingId     Int?          @map("booking_id")
+  holdExpiresAt DateTime?     @map("hold_expires_at")
+  event         Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  booking       Booking?      @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  bookingSeats  BookingSeat[]
+
+  @@unique([eventId, seatLabel])
+  @@map("event_seats")
+}
+
+model Booking {
+  id           Int           @id @default(autoincrement())
+  userId       Int           @map("user_id")
+  eventId      Int           @map("event_id")
+  tickets      Int
+  totalPrice   Decimal       @map("total_price") @db.Decimal(10, 2)
+  bookedAt     DateTime      @default(now()) @map("booked_at")
+  status       BookingStatus
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  heldSeats    EventSeat[]
+  bookingSeats BookingSeat[]
+  payments     Payment[]
+  ticketsList  Ticket[]
+
+  @@map("bookings")
+}
+
+model BookingSeat {
+  bookingId   Int       @map("booking_id")
+  eventSeatId Int       @map("event_seat_id")
+  booking     Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  eventSeat   EventSeat @relation(fields: [eventSeatId], references: [id], onDelete: Cascade)
+
+  @@id([bookingId, eventSeatId])
+  @@map("booking_seats")
+}
+
+model Payment {
+  id              Int           @id @default(autoincrement())
+  bookingId       Int           @map("booking_id")
+  razorpayOrderId String        @unique @map("razorpay_order_id")
+  paymentId       String?       @map("payment_id")
+  amountPaise     Int           @map("amount_paise")
+  status          PaymentStatus
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  booking         Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+model Ticket {
+  id            Int          @id @default(autoincrement())
+  bookingId     Int          @map("booking_id")
+  bookingSeatId Int          @map("booking_seat_id")
+  seatLabel     String       @map("seat_label")
+  ticketCode    String       @unique @map("ticket_code")
+  qrCodeDataUrl String       @map("qr_code_data_url")
+  checkedInAt   DateTime?    @map("checked_in_at")
+  status        TicketStatus @default(ACTIVE)
+  createdAt     DateTime     @default(now()) @map("created_at")
+  booking       Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@map("tickets")
+}
+

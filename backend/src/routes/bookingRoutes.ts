@@ -29,6 +29,20 @@ export function createBookingRouter(
     }
   });
 
+  router.get('/:id', (req: AuthenticatedRequest, res, next) => {
+    try {
+      const bookingId = parseIdParam(req.params.id, 'booking ID');
+      const booking = bookingService.getBookingById(
+        req.user!.userId,
+        req.user!.role,
+        bookingId
+      );
+      res.status(200).json({ booking });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post('/:id/cancel', (req: AuthenticatedRequest, res, next) => {
     try {
       const bookingId = parseIdParam(req.params.id, 'booking ID');
@@ -41,4 +55,3 @@ export function createBookingRouter(
 
   return router;
 }
-

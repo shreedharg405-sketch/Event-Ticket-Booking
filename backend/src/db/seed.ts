@@ -8,7 +8,7 @@ function futureIso(daysFromNow: number, hourUtc = 19): string {
 }
 
 /**
- * Idempotently seeds default accounts (admin & demo user) and sample upcoming events
+ * Idempotently seeds default accounts (admin, validator, demo user) and sample upcoming events
  * when the database starts up for the first time.
  */
 export function seedDatabase(
@@ -21,6 +21,15 @@ export function seedDatabase(
       email: 'admin@eventtb.com',
       passwordHash: bcrypt.hashSync('Admin@123', 10),
       role: 'admin'
+    });
+  }
+
+  if (!userRepository.findByEmail('validator@eventtb.com')) {
+    userRepository.create({
+      name: 'Gate Validator',
+      email: 'validator@eventtb.com',
+      passwordHash: bcrypt.hashSync('Validator@123', 10),
+      role: 'validator'
     });
   }
 
@@ -43,7 +52,7 @@ export function seedDatabase(
         category: 'concert',
         dateTime: futureIso(5, 20),
         ticketPrice: 89,
-        seatsAvailable: 120
+        seatsAvailable: 40
       },
       {
         eventCode: 'CONF-2026-02',
@@ -52,7 +61,7 @@ export function seedDatabase(
         category: 'conference',
         dateTime: futureIso(12, 9),
         ticketPrice: 249,
-        seatsAvailable: 85
+        seatsAvailable: 30
       },
       {
         eventCode: 'SPT-2026-03',
@@ -61,7 +70,7 @@ export function seedDatabase(
         category: 'sports',
         dateTime: futureIso(18, 17),
         ticketPrice: 145,
-        seatsAvailable: 42
+        seatsAvailable: 30
       },
       {
         eventCode: 'THT-2026-04',
@@ -70,7 +79,7 @@ export function seedDatabase(
         category: 'theatre',
         dateTime: futureIso(24, 19),
         ticketPrice: 65,
-        seatsAvailable: 64
+        seatsAvailable: 40
       },
       {
         eventCode: 'CON-2026-05',
@@ -79,7 +88,7 @@ export function seedDatabase(
         category: 'concert',
         dateTime: futureIso(31, 21),
         ticketPrice: 55,
-        seatsAvailable: 8
+        seatsAvailable: 20
       },
       {
         eventCode: 'CONF-2026-06',
@@ -97,4 +106,3 @@ export function seedDatabase(
     }
   }
 }
-

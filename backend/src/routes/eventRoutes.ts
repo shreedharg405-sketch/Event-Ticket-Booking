@@ -6,6 +6,7 @@ import {
 } from '../middleware/authMiddleware';
 import type { BookingService } from '../services/bookingService';
 import type { EventService } from '../services/eventService';
+import type { TicketService } from '../services/ticketService';
 
 function parseIdParam(rawId: string | string[] | undefined, label: string): number {
   const value = Array.isArray(rawId) ? rawId[0] : rawId;
@@ -19,7 +20,8 @@ function parseIdParam(rawId: string | string[] | undefined, label: string): numb
 export function createEventRouter(
   eventService: EventService,
   bookingService: BookingService,
-  authenticate: RequestHandler
+  authenticate: RequestHandler,
+  ticketService?: TicketService
 ): Router {
   const router = Router();
 
@@ -40,6 +42,7 @@ export function createEventRouter(
   router.get('/search', (req: AuthenticatedRequest, res, next) => {
     try {
       const events = eventService.searchEvents({
+        q: req.query.q,
         name: req.query.name,
         venue: req.query.venue,
         category: req.query.category,
@@ -50,6 +53,36 @@ export function createEventRouter(
         includePast: req.query.includePast === 'true' && req.user?.role === 'admin'
       });
       res.status(200).json({ events });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/:id', (req, res, next) => {
+    try {
+      const id = parseIdParam(req.params.id, 'event ID');
+      const event = eventService.getEventById(id);
+      res.status(200).json({ event });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/:id/seats', (req: AuthenticatedRequest, res, next) => {
+    try {
+      const id = parseIdParam(req.params.id, 'event ID');
+      const seats = eventService.getEventSeats(id, req.user?.userId);
+      res.status(200).json({ seats });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/:id/hold-seats', (req: AuthenticatedRequest, res, next) => {
+    try {
+      const id = parseIdParam(req.params.id, 'event ID');
+      const result = bookingService.holdSeats(req.user!.userId, id, req.body?.seatIds);
+      res.status(201).json(result);
     } catch (error) {
       next(error);
     }
@@ -84,15 +117,19 @@ export function createEventRouter(
     }
   });
 
-  router.post('/:id/book', (req: AuthenticatedRequest, res, next) => {
+  router.post('/:id/book', async (req: AuthenticatedRequest, res, next) => {
     try {
       const eventId = parseIdParam(req.params.id, 'event ID');
       const result = bookingService.bookTickets(
         req.user!.userId,
         eventId,
-        req.body?.tickets
+        req.body?.tickets,
+        req.body?.seatIds
       );
-      res.status(201).json(result);
+      const tickets = ticketService
+        ? await ticketService.issueTicketsForBooking(result.booking.id)
+        : [];
+      res.status(201).json({ ...result, tickets });
     } catch (error) {
       next(error);
     }
@@ -110,4 +147,3 @@ export function createEventRouter(
 
   return router;
 }
-

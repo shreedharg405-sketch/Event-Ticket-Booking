@@ -205,6 +205,13 @@ describe('Events API (Integration)', () => {
       .set('Authorization', `Bearer ${userToken}`);
     expect(byDateRange.body.events).toHaveLength(1);
     expect(byDateRange.body.events[0].eventCode).toBe('SRCH-2');
+
+    const byKeyword = await request(ctx.app)
+      .get('/api/events/search?q=royal')
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(byKeyword.status).toBe(200);
+    expect(byKeyword.body.events).toHaveLength(1);
+    expect(byKeyword.body.events[0].eventCode).toBe('SRCH-3');
   });
 });
 

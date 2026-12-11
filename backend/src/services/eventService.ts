@@ -4,8 +4,12 @@ import {
   NotFoundError,
   ValidationError
 } from '../domain/errors';
-import type { Event, EventSearchFilters } from '../domain/types';
-import type { IEventRepository } from '../repositories/interfaces';
+import type { Event, EventSearchFilters, EventSeat } from '../domain/types';
+import type {
+  IBookingRepository,
+  IEventRepository,
+  ISeatRepository
+} from '../repositories/interfaces';
 import {
   validateEventPayload,
   validateEventUpdatePayload,
@@ -16,7 +20,9 @@ import {
 export class EventService {
   constructor(
     private readonly db: SqliteDatabase,
-    private readonly eventRepository: IEventRepository
+    private readonly eventRepository: IEventRepository,
+    private readonly seatRepository: ISeatRepository,
+    private readonly bookingRepository?: IBookingRepository
   ) {}
 
   createEvent(input: unknown): Event {
@@ -27,14 +33,25 @@ export class EventService {
       throw new ConflictError(`Event code "${payload.eventCode}" is already in use`);
     }
 
-    return this.eventRepository.create(payload);
+    return runInTransaction(this.db, () => this.eventRepository.create(payload));
+  }
+
+  getEventById(id: number): Event {
+    this.seatRepository.releaseExpiredHolds(new Date().toISOString());
+    const event = this.eventRepository.findById(id);
+    if (!event) {
+      throw new NotFoundError('Event not found');
+    }
+    return event;
   }
 
   getUpcomingEvents(includePast = false): Event[] {
+    this.seatRepository.releaseExpiredHolds(new Date().toISOString());
     return this.eventRepository.findUpcoming(new Date().toISOString(), includePast);
   }
 
   searchEvents(rawFilters: {
+    q?: unknown;
     name?: unknown;
     venue?: unknown;
     category?: unknown;
@@ -44,8 +61,12 @@ export class EventService {
     maxPrice?: unknown;
     includePast?: unknown;
   }): Event[] {
+    this.seatRepository.releaseExpiredHolds(new Date().toISOString());
     const filters: EventSearchFilters = {};
 
+    if (typeof rawFilters.q === 'string' && rawFilters.q.trim()) {
+      filters.q = rawFilters.q.trim();
+    }
     if (typeof rawFilters.name === 'string' && rawFilters.name.trim()) {
       filters.name = rawFilters.name.trim();
     }
@@ -98,6 +119,37 @@ export class EventService {
     return this.eventRepository.search(filters, new Date().toISOString());
   }
 
+  getEventSeats(eventId: number, currentUserId?: number): EventSeat[] {
+    this.seatRepository.releaseExpiredHolds(new Date().toISOString());
+    const event = this.eventRepository.findById(eventId);
+    if (!event) {
+      throw new NotFoundError('Event not found');
+    }
+
+    const seats = this.seatRepository.findByEventId(eventId);
+    if (!currentUserId || !this.bookingRepository) {
+      return seats;
+    }
+
+    const bookingOwners = new Map<number, number>();
+    for (const seat of seats) {
+      if (seat.status === 'HELD' && seat.bookingId !== null) {
+        if (!bookingOwners.has(seat.bookingId)) {
+          const b = this.bookingRepository.findById(seat.bookingId);
+          if (b) bookingOwners.set(seat.bookingId, b.userId);
+        }
+      }
+    }
+
+    return seats.map((s) => ({
+      ...s,
+      heldByCurrentUser:
+        s.status === 'HELD' &&
+        s.bookingId !== null &&
+        bookingOwners.get(s.bookingId) === currentUserId
+    }));
+  }
+
   updateEvent(id: number, input: unknown): Event {
     const existing = this.eventRepository.findById(id);
     if (!existing) {
@@ -136,7 +188,8 @@ export class EventService {
         throw new NotFoundError('Event not found');
       }
 
-      const updated = this.eventRepository.adjustSeats(id, validSeats);
+      this.seatRepository.createSeatsForEvent(id, validSeats);
+      const updated = this.eventRepository.syncAvailableSeatsCount(id);
       if (!updated) {
         throw new NotFoundError('Event not found');
       }
@@ -144,4 +197,3 @@ export class EventService {
     });
   }
 }
-
