@@ -1,69 +1,59 @@
 # EventPulse — Event Ticket Booking System
 
-A full-stack Event Ticket Booking System built using **Test-Driven Development (TDD)**, **SOLID** backend architecture, **Node.js + TypeScript + Express + SQLite**, and a responsive **React + Tailwind CSS** single-page application.
+A full-stack Event Discovery, Concurrency-Safe Seat Reservation, Razorpay Test Payment, and QR Digital Ticketing platform built using **Test-Driven Development (TDD)**, **SOLID** modular monolith architecture, **Node.js + TypeScript + Express + SQLite (with PostgreSQL Prisma Schema)**, and a responsive **React + Tailwind CSS** SPA.
 
 ---
 
-## Project Overview
+## 1. Project Overview & Features
 
-EventPulse enables users to discover upcoming events, search and filter across multiple criteria, book tickets with real-time atomic seat management, and manage or cancel their reservations. Administrators have dedicated controls to create, update, and delete events, as well as add seat capacity.
-
-### Architecture & Key Features
-
-- **RESTful Backend API (`backend/`)**:
-  - **Layered SOLID Design**: Clean separation between HTTP routes (`src/routes/`), middleware (`src/middleware/`), business logic services (`src/services/`), repository interfaces & SQLite implementations (`src/repositories/`), domain errors/types (`src/domain/`), and pure input validators (`src/utils/validators.ts`).
-  - **File-Backed SQLite Database (`node:sqlite`)**: Persists `users`, `events`, and `bookings` with foreign key constraints and `BEGIN IMMEDIATE` transactions to prevent race conditions during seat allocation and cancellation.
-  - **JWT Authentication & Role-Based Authorization**: Password hashing with `bcryptjs`, stateless JWT verification, and `admin` vs `user` role enforcement.
-  - **Enforced Business Rules**:
-    - Unique `eventCode` enforcement on both creation and updates.
-    - Ticket count validation (whole numbers `>= 1` and `<= seatsAvailable`), leaving seat counts unchanged on rejected requests.
-    - Past/started events cannot be booked.
-    - Immutable booking snapshot storing `totalPrice` at the time of booking, `bookedAt`, and `status` (`confirmed` / `cancelled`).
-    - Owner-only cancellation prior to event start, atomically restoring seats and preventing double cancellation.
-- **Single-Page Frontend (`frontend/`)**:
-  - Built with **React 18**, **TypeScript**, **Vite**, and **Tailwind CSS**.
-  - Login & registration flows with JWT persistence and quick demo credential buttons.
-  - Upcoming events dashboard with multi-criteria search/filtering (name, venue, category, date range, price range).
-  - Interactive ticket booking modal with live price calculation and disabled states for sold-out or already started events.
-  - **My Bookings** view with cancellation support for eligible reservations.
-  - **Admin UI** for creating, editing, deleting events, and adding seats.
+EventPulse supports three distinct user workflows:
+- **Customer**: Register & login → Discover & live-search upcoming events → Select seats on an interactive seat map → Hold seats for 5 minutes → Complete Razorpay test checkout (HMAC-SHA256 verified) → Receive unique QR digital tickets → View bookings & cancel before event start.
+- **Administrator**: Create, update, and delete events → Add seat capacity → View total revenue, ticket sales, and reservation records.
+- **Ticket Validator**: Scan or enter QR ticket codes → Verify booking & check-in eligibility → Mark tickets used while rejecting duplicate entry or cancelled tickets.
 
 ---
 
-## Local Setup & Running Instructions
+## 2. Technology Stack & Database Design
+
+- **Backend**: Node.js, TypeScript, Express, `bcryptjs`, `jsonwebtoken`, `qrcode`, `node:sqlite` (with `BEGIN IMMEDIATE` concurrency transactions), plus PostgreSQL-ready Prisma schema in `backend/prisma/schema.prisma`.
+- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS (White, Maroon & Polished Gold theme, mobile-responsive).
+- **Testing**: Vitest, Supertest, React Testing Library.
+
+### Core 7-Table Schema
+1. `users` (`id`, `name`, `email` unique, `password_hash`, `role`: `user` | `admin` | `validator`)
+2. `events` (`id`, `event_code` unique, `name`, `venue`, `category`, `date_time`, `ticket_price`, `seats_available`, `total_seats`)
+3. `event_seats` (`id`, `event_id`, `seat_label`, `status`: `AVAILABLE` | `HELD` | `BOOKED`, `booking_id`, `hold_expires_at`, unique `(event_id, seat_label)`)
+4. `bookings` (`id`, `user_id`, `event_id`, `tickets`, `total_price` snapshot, `booked_at`, `status`: `pending_payment` | `confirmed` | `cancelled` | `expired`)
+5. `booking_seats` (`booking_id`, `event_seat_id`)
+6. `payments` (`id`, `booking_id`, `razorpay_order_id` unique, `payment_id`, `amount_paise`, `status`: `CREATED` | `CAPTURED` | `FAILED` | `REFUNDED`)
+7. `tickets` (`id`, `booking_id`, `booking_seat_id`, `seat_label`, `ticket_code` unique, `qr_code_data_url`, `checked_in_at`, `status`: `ACTIVE` | `CANCELLED`)
+
+---
+
+## 3. Local Setup & Running Instructions
 
 ### Prerequisites
-- **Node.js** v22.5+ (tested on Node v26.5.1, which includes built-in `node:sqlite`)
+- **Node.js** v22.5+ (tested on Node v26.5.1)
 - **npm** v10+
 
-### 1. Backend Setup
+### Backend Setup
 
 ```bash
 cd backend
 npm install
-```
-
-Create a `.env` file (optional — defaults are provided in `src/config/env.ts` and `.env.example`):
-
-```bash
 cp .env.example .env
-```
-
-Start the backend development server (runs on `http://localhost:5000` and auto-seeds sample events + demo accounts on first startup):
-
-```bash
 npm run dev
 ```
 
-#### Demo Credentials (Seeded Automatically)
+Runs on `http://localhost:5000` and seeds demo accounts and sample events idempotently on startup:
+
 | Role | Email | Password |
 | :--- | :--- | :--- |
+| **Customer** | `user@eventtb.com` | `User@123` |
 | **Admin** | `admin@eventtb.com` | `Admin@123` |
-| **User** | `user@eventtb.com` | `User@123` |
+| **Ticket Validator** | `validator@eventtb.com` | `Validator@123` |
 
-### 2. Frontend Setup
-
-Open a second terminal:
+### Frontend Setup
 
 ```bash
 cd frontend
@@ -71,12 +61,12 @@ npm install
 npm run dev
 ```
 
-The frontend runs on `http://localhost:5173` and proxies `/api` requests to `http://localhost:5000` via `vite.config.ts`.
+Runs on `http://localhost:5173` and proxies `/api` to `http://localhost:5000`.
 
-### 3. Running Tests & Generating Coverage
+### Running Tests
 
 ```bash
-# Backend unit & integration tests + coverage
+# Backend unit, integration, concurrency, Razorpay & QR ticket tests
 cd backend
 npm run test:coverage
 
@@ -85,45 +75,45 @@ cd ../frontend
 npm test
 ```
 
-See [TEST_REPORT.md](./TEST_REPORT.md) for the recorded test execution results.
+See [TEST_REPORT.md](./TEST_REPORT.md) for the recorded test output and coverage report.
 
 ---
 
-## API Endpoints Summary
+## 4. API Endpoints Summary (`/api`)
 
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | Public | Register a new user account |
-| `POST` | `/api/auth/login` | Public | Authenticate user & issue JWT |
-| `GET` | `/api/events` | Protected | List all upcoming events |
-| `GET` | `/api/events/search` | Protected | Search by `name`, `venue`, `category`, `startDate`, `endDate`, `minPrice`, `maxPrice` |
-| `POST` | `/api/events` | Admin | Create a new event |
-| `PUT` | `/api/events/:id` | Admin | Update event details |
-| `DELETE` | `/api/events/:id` | Admin | Delete an event |
-| `POST` | `/api/events/:id/book` | Protected | Book tickets (`{ "tickets": 2 }`) |
-| `POST` | `/api/events/:id/add-seats` | Admin | Add seats to an event (`{ "seats": 50 }`) |
-| `GET` | `/api/bookings/me` | Protected | List logged-in user's bookings |
-| `POST` | `/api/bookings/:id/cancel` | Protected (Owner) | Cancel a confirmed booking before event start |
-
----
-
-## Screenshots
-
-> Add screenshots of your running application (Dashboard, Booking Modal, My Bookings, Admin Controls) in `docs/screenshots/` and link them here once captured locally.
+- **Auth**: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
+- **Events (Protected)**:
+  - `GET /api/events`, `GET /api/events/search`, `GET /api/events/:id`, `GET /api/events/:id/seats`
+  - `POST /api/events` (Admin), `PUT /api/events/:id` (Admin), `DELETE /api/events/:id` (Admin), `POST /api/events/:id/add-seats` (Admin)
+- **Seats & Bookings (Protected)**:
+  - `POST /api/events/:id/hold-seats`, `POST /api/events/:id/book`
+  - `GET /api/bookings/me`, `GET /api/bookings/:id`, `POST /api/bookings/:id/cancel`
+- **Payments (Razorpay Test Mode)**:
+  - `POST /api/payments/create-order`, `POST /api/payments/verify`, `POST /api/payments/webhook`, `POST /api/payments/simulate-test`, `GET /api/payments/:bookingId`
+- **QR Tickets & Validation**:
+  - `GET /api/tickets/me`, `GET /api/tickets/:id`
+  - `POST /api/tickets/validate` (Admin/Validator), `POST /api/tickets/:id/check-in` (Admin/Validator)
+- **Admin**:
+  - `GET /api/admin/bookings` (Admin)
 
 ---
 
-## My AI Usage
+## 5. Screenshots
+
+> Capture screenshots of the running application (Login, Upcoming Events, Interactive Seat Map, Razorpay Checkout, My QR Tickets, Ticket Validator, Admin Sales) under `docs/screenshots/` and link them here before final submission.
+
+---
+
+## 6. My AI Usage
 
 ### AI Tools Used
-- **Antigravity (Gemini)**
+- **Google Antigravity (Gemini)**: Primary coding assistant for TDD test authoring, modular backend implementation, frontend UI development, and bug fixing.
+- **ChatGPT**: Used for architectural roadmap planning, feature prioritization, and review checklist design.
 
 ### How AI Was Used
-- **Architecture & TDD Planning**: Used Gemini to map the assessment requirements into SOLID repository/service layers and design the Red-Green-Refactor test matrix before writing production code.
-- **Test Authoring**: Generated unit tests for validation helpers and booking/event business rules, as well as Supertest integration tests for all protected and admin endpoints.
-- **Backend & Frontend Implementation**: Assisted in writing the Express TypeScript controllers/services, SQLite transaction logic, and React + Tailwind CSS UI components (`AuthForm`, `EventsDashboard`, `BookingModal`, `MyBookingsPage`, and Admin modals).
-- **Documentation & Verification**: Assisted in structuring setup documentation and automating test report capture.
+- **TDD & Concurrency Design**: Used Antigravity to write Red-phase Vitest/Supertest tests first (including simultaneous seat hold races, hold expiry, Razorpay HMAC signature/webhook verification, and duplicate QR check-in rejection) before implementing the services.
+- **Full-Stack Implementation**: Assisted with the 7-table schema, transaction boundaries, Razorpay test checkout simulator, QR pass generation, mobile responsiveness, and White/Maroon/Gold Tailwind styling.
+- **Manual Review & Verification**: Reviewed all business rules, security boundaries (server-side price calculation and secret-key isolation), and verified live execution via `vitest` and `vite build`.
 
 ### Reflection on AI Impact
-Using an AI assistant accelerated boilerplate creation across both the TypeScript backend and React + Tailwind frontend while letting us focus closely on strict business invariants—such as preventing seat race conditions with `BEGIN IMMEDIATE` transactions, rejecting non-integer or over-capacity ticket counts without mutating state, and enforcing owner-only cancellations. Writing the test suites first ensured every AI-generated module had to satisfy concrete behavioral assertions before moving from Red to Green.
-
+Combining structured planning with strict Red-Green-Refactor TDD allowed rapid delivery of complex differentiators (seat holds, Razorpay signature verification, and QR ticket validation) while ensuring every invariant was protected by automated tests.
