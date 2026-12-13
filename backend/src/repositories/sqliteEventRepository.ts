@@ -1,8 +1,15 @@
-import { generateSeatLabel, type SqliteDatabase } from '../db/database';
+import {
+  generateSeatLabel,
+  rowIndexToLetters,
+  type SqliteDatabase
+} from '../db/database';
+import { ConflictError } from '../domain/errors';
 import type {
   CreateEventInput,
   Event,
   EventSearchFilters,
+  SeatTier,
+  SectionSeatsInput,
   UpdateEventInput
 } from '../domain/types';
 import type { IEventRepository } from './interfaces';
@@ -46,18 +53,49 @@ export class SqliteEventRepository implements IEventRepository {
     );
 
     const eventId = Number(result.lastInsertRowid);
-    const insertSeat = this.db.prepare(
-      `INSERT INTO event_seats (event_id, seat_label, status) VALUES (?, ?, 'AVAILABLE')`
-    );
-    for (let i = 0; i < input.seatsAvailable; i += 1) {
-      insertSeat.run(eventId, generateSeatLabel(i));
-    }
+    this.insertGeneratedSeats(eventId, input.seatsAvailable, input.sectionSeats);
 
     const created = this.findById(eventId);
     if (!created) {
       throw new Error('Failed to retrieve newly created event');
     }
     return created;
+  }
+
+  private insertGeneratedSeats(
+    eventId: number,
+    totalSeats: number,
+    sectionSeats?: SectionSeatsInput
+  ): void {
+    const insertSeat = this.db.prepare(
+      `INSERT INTO event_seats (event_id, seat_label, tier, status) VALUES (?, ?, ?, 'AVAILABLE')`
+    );
+
+    if (sectionSeats) {
+      const sections: Array<[SeatTier, number]> = [
+        ['VIP', sectionSeats.vip],
+        ['Gold', sectionSeats.gold],
+        ['Standard', sectionSeats.standard]
+      ];
+      let currentRowIdx = 0;
+      for (const [tier, count] of sections) {
+        let remaining = count;
+        while (remaining > 0) {
+          const rowCapacity = Math.min(10, remaining);
+          const rowPrefix = rowIndexToLetters(currentRowIdx);
+          for (let col = 1; col <= rowCapacity; col += 1) {
+            insertSeat.run(eventId, `${rowPrefix}${col}`, tier);
+          }
+          remaining -= rowCapacity;
+          currentRowIdx += 1;
+        }
+      }
+      return;
+    }
+
+    for (let i = 0; i < totalSeats; i += 1) {
+      insertSeat.run(eventId, generateSeatLabel(i), null);
+    }
   }
 
   findById(id: number): Event | null {
@@ -166,6 +204,69 @@ export class SqliteEventRepository implements IEventRepository {
         now,
         id
       );
+
+    if (input.sectionSeats !== undefined || input.seatsAvailable !== undefined) {
+      const seatStats = this.db
+        .prepare(
+          `SELECT
+             COUNT(*) AS total_count,
+             SUM(CASE WHEN status != 'AVAILABLE' THEN 1 ELSE 0 END) AS occupied_count
+           FROM event_seats
+           WHERE event_id = ?`
+        )
+        .get(id) as { total_count?: number; occupied_count?: number } | undefined;
+
+      const existingTotal = Number(seatStats?.total_count ?? 0);
+      const occupiedCount = Number(seatStats?.occupied_count ?? 0);
+
+      if (input.sectionSeats && occupiedCount === 0) {
+        this.db.prepare('DELETE FROM event_seats WHERE event_id = ?').run(id);
+        this.insertGeneratedSeats(
+          id,
+          input.seatsAvailable ?? existing.seatsAvailable,
+          input.sectionSeats
+        );
+        this.syncAvailableSeatsCount(id);
+      } else if (input.sectionSeats && occupiedCount > 0) {
+        throw new ConflictError(
+          'Cannot restructure seat sections after seats have been held or booked; use Add Seats instead.'
+        );
+      } else if (
+        input.seatsAvailable !== undefined &&
+        input.seatsAvailable !== existing.seatsAvailable
+      ) {
+        if (occupiedCount === 0) {
+          this.db.prepare('DELETE FROM event_seats WHERE event_id = ?').run(id);
+          this.insertGeneratedSeats(id, input.seatsAvailable);
+          this.syncAvailableSeatsCount(id);
+        } else {
+          const desiredTotal = occupiedCount + input.seatsAvailable;
+          if (desiredTotal > existingTotal) {
+            const insertSeat = this.db.prepare(
+              `INSERT INTO event_seats (event_id, seat_label, tier, status) VALUES (?, ?, NULL, 'AVAILABLE')`
+            );
+            const delta = desiredTotal - existingTotal;
+            for (let i = 0; i < delta; i += 1) {
+              insertSeat.run(id, generateSeatLabel(existingTotal + i));
+            }
+          } else if (desiredTotal < existingTotal) {
+            const trimCount = existingTotal - desiredTotal;
+            this.db
+              .prepare(
+                `DELETE FROM event_seats
+                 WHERE id IN (
+                   SELECT id FROM event_seats
+                   WHERE event_id = ? AND status = 'AVAILABLE'
+                   ORDER BY id DESC
+                   LIMIT ?
+                 )`
+              )
+              .run(id, trimCount);
+          }
+          this.syncAvailableSeatsCount(id);
+        }
+      }
+    }
 
     return this.findById(id);
   }

@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BarChart3, DollarSign, Ticket, Users } from 'lucide-react';
+import { BarChart3, DollarSign, ScanLine, Ticket, Users } from 'lucide-react';
+import { ValidatorAccountsPanel } from '../components/ValidatorAccountsPanel';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import type { AdminBookingsSummary, BookingItem } from '../types';
 
 interface AdminBookingsPageProps {
   onNotify: (type: 'success' | 'error', text: string) => void;
+  onOpenValidator?: () => void;
 }
 
-export const AdminBookingsPage: React.FC<AdminBookingsPageProps> = ({ onNotify }) => {
+export const AdminBookingsPage: React.FC<AdminBookingsPageProps> = ({
+  onNotify,
+  onOpenValidator
+}) => {
   const { token } = useAuth();
   const [summary, setSummary] = useState<AdminBookingsSummary | null>(null);
   const [bookings, setBookings] = useState<BookingItem[]>([]);
@@ -37,13 +42,25 @@ export const AdminBookingsPage: React.FC<AdminBookingsPageProps> = ({ onNotify }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-[#4A0E17] sm:text-3xl">
-          Bookings &amp; Sales Overview
-        </h1>
-        <p className="mt-1 text-sm text-stone-500">
-          Monitor revenue, confirmed ticket sales, and reservation statuses across all events.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-[#4A0E17] sm:text-3xl">
+            Bookings &amp; Sales Overview
+          </h1>
+          <p className="mt-1 text-sm text-stone-500">
+            Monitor revenue, confirmed ticket sales, gate validator staff, and reservation statuses.
+          </p>
+        </div>
+        {onOpenValidator && (
+          <button
+            type="button"
+            onClick={onOpenValidator}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#D4AF37]/60 bg-gradient-to-r from-[#7B1E2B] to-[#5E141F] px-4 py-2 text-sm font-semibold text-white shadow-md shadow-[#7B1E2B]/20 transition hover:from-[#8F2433] hover:to-[#701926]"
+          >
+            <ScanLine className="h-4 w-4 text-[#F3D88C]" />
+            Open Gate Scanner
+          </button>
+        )}
       </div>
 
       {summary && (
@@ -86,6 +103,8 @@ export const AdminBookingsPage: React.FC<AdminBookingsPageProps> = ({ onNotify }
           </div>
         </div>
       )}
+
+      <ValidatorAccountsPanel onNotify={onNotify} />
 
       {loading ? (
         <div className="h-48 animate-pulse rounded-2xl border border-stone-200 bg-stone-100" />

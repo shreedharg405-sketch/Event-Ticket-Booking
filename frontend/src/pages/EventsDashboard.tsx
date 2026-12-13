@@ -47,6 +47,7 @@ export const EventsDashboard: React.FC<EventsDashboardProps> = ({
   const [filters, setFilters] = useState<EventSearchParams>(EMPTY_FILTERS);
 
   const [bookingTarget, setBookingTarget] = useState<EventItem | null>(null);
+  const [resumeSeatIds, setResumeSeatIds] = useState<number[]>([]);
   const [holdData, setHoldData] = useState<{
     booking: BookingItem;
     event: EventItem;
@@ -110,6 +111,33 @@ export const EventsDashboard: React.FC<EventsDashboardProps> = ({
   useEffect(() => {
     fetchEvents(EMPTY_FILTERS, false);
   }, [fetchEvents]);
+
+  // Open shared ?event=EVENT_CODE link directly when navigating via group link
+  useEffect(() => {
+    if (events.length === 0 || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const sharedCode = params.get('event')?.trim().toUpperCase();
+    if (!sharedCode) return;
+    const match = events.find((ev) => ev.eventCode.toUpperCase() === sharedCode);
+    if (match && match.seatsAvailable > 0) {
+      setBookingTarget(match);
+    }
+  }, [events]);
+
+  const handleShareEvent = useCallback(
+    async (event: EventItem) => {
+      if (typeof window === 'undefined') return;
+      const url = new URL(window.location.href);
+      url.searchParams.set('event', event.eventCode);
+      try {
+        await navigator.clipboard.writeText(url.toString());
+        onNotify('success', `Booking link copied for ${event.name}`);
+      } catch {
+        onNotify('success', `Share code: ${event.eventCode}`);
+      }
+    },
+    [onNotify]
+  );
 
   // Live typeahead search whenever search text or filters change
   useEffect(() => {
@@ -197,8 +225,9 @@ export const EventsDashboard: React.FC<EventsDashboardProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <>
+      <div className="space-y-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-[#4A0E17] sm:text-3xl">
             Upcoming Events
@@ -258,7 +287,11 @@ export const EventsDashboard: React.FC<EventsDashboardProps> = ({
               key={event.id}
               event={event}
               isAdmin={isAdmin}
-              onBook={setBookingTarget}
+              onBook={(ev) => {
+                setResumeSeatIds([]);
+                setBookingTarget(ev);
+              }}
+              onShare={handleShareEvent}
               onEdit={(ev) => {
                 setEditingEvent(ev);
                 setEventModalOpen(true);
@@ -269,14 +302,20 @@ export const EventsDashboard: React.FC<EventsDashboardProps> = ({
           ))}
         </div>
       )}
+      </div>
 
       {bookingTarget && (
         <SeatSelectionModal
           event={bookingTarget}
-          onClose={() => setBookingTarget(null)}
+          initialSelectedSeatIds={resumeSeatIds}
+          onClose={() => {
+            setBookingTarget(null);
+            setResumeSeatIds([]);
+          }}
           onNotify={onNotify}
           onProceedToCheckout={(held) => {
             setBookingTarget(null);
+            setResumeSeatIds([]);
             setHoldData(held);
             fetchEvents(filters, true);
           }}
@@ -287,6 +326,15 @@ export const EventsDashboard: React.FC<EventsDashboardProps> = ({
         <CheckoutModal
           holdData={holdData}
           onClose={() => setHoldData(null)}
+          onCancelCheckout={() => {
+            const cancelledHold = holdData;
+            setHoldData(null);
+            if (cancelledHold) {
+              setResumeSeatIds(cancelledHold.seats.map((s) => s.id));
+              setBookingTarget(cancelledHold.event);
+            }
+            fetchEvents(filters, true);
+          }}
           onNotify={onNotify}
           onSuccess={() => fetchEvents(filters, true)}
           onViewTickets={() => {
@@ -316,6 +364,6 @@ export const EventsDashboard: React.FC<EventsDashboardProps> = ({
           onConfirm={handleAddSeatsConfirm}
         />
       )}
-    </div>
+    </>
   );
 };

@@ -21,8 +21,11 @@ export function createEventRouter(
   eventService: EventService,
   bookingService: BookingService,
   authenticate: RequestHandler,
-  ticketService?: TicketService
+  ticketService?: TicketService,
+  idempotencyMiddleware?: RequestHandler
 ): Router {
+  const withIdempotency: RequestHandler =
+    idempotencyMiddleware ?? ((_req, _res, next) => next());
   const router = Router();
 
   router.use(authenticate);
@@ -78,7 +81,7 @@ export function createEventRouter(
     }
   });
 
-  router.post('/:id/hold-seats', (req: AuthenticatedRequest, res, next) => {
+  router.post('/:id/hold-seats', withIdempotency, (req: AuthenticatedRequest, res, next) => {
     try {
       const id = parseIdParam(req.params.id, 'event ID');
       const result = bookingService.holdSeats(req.user!.userId, id, req.body?.seatIds);
@@ -117,7 +120,7 @@ export function createEventRouter(
     }
   });
 
-  router.post('/:id/book', async (req: AuthenticatedRequest, res, next) => {
+  router.post('/:id/book', withIdempotency, async (req: AuthenticatedRequest, res, next) => {
     try {
       const eventId = parseIdParam(req.params.id, 'event ID');
       const result = bookingService.bookTickets(
@@ -135,7 +138,7 @@ export function createEventRouter(
     }
   });
 
-  router.post('/:id/add-seats', requireAdmin, (req, res, next) => {
+  router.post('/:id/add-seats', requireAdmin, withIdempotency, (req, res, next) => {
     try {
       const eventId = parseIdParam(req.params.id, 'event ID');
       const event = eventService.addSeats(eventId, req.body?.seats);

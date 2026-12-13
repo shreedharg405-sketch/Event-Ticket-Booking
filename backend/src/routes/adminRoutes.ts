@@ -1,10 +1,13 @@
 import { Router, type RequestHandler } from 'express';
+import { ValidationError } from '../domain/errors';
 import { requireAdmin } from '../middleware/authMiddleware';
+import type { AuthService } from '../services/authService';
 import type { BookingService } from '../services/bookingService';
 
 export function createAdminRouter(
   bookingService: BookingService,
-  authenticate: RequestHandler
+  authenticate: RequestHandler,
+  authService?: AuthService
 ): Router {
   const router = Router();
 
@@ -32,6 +35,44 @@ export function createAdminRouter(
       next(error);
     }
   });
+
+  if (authService) {
+    router.get('/validators', (_req, res, next) => {
+      try {
+        const validators = authService.listValidators();
+        res.status(200).json({ validators });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    router.post('/validators', async (req, res, next) => {
+      try {
+        const validator = await authService.createValidatorUser({
+          name: req.body?.name,
+          email: req.body?.email,
+          password: req.body?.password
+        });
+        res.status(201).json({ validator });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    router.delete('/validators/:id', (req, res, next) => {
+      try {
+        const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+        const validatorId = Number(rawId);
+        if (!rawId || !Number.isInteger(validatorId) || validatorId < 1) {
+          throw new ValidationError('Invalid validator ID');
+        }
+        authService.deleteValidator(validatorId);
+        res.status(200).json({ message: 'Validator account removed' });
+      } catch (error) {
+        next(error);
+      }
+    });
+  }
 
   return router;
 }

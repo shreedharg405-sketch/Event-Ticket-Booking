@@ -4,9 +4,49 @@ export type BookingStatus = 'pending_payment' | 'confirmed' | 'cancelled' | 'exp
 
 export type SeatStatus = 'AVAILABLE' | 'HELD' | 'BOOKED';
 
+export type SeatTier = 'VIP' | 'Gold' | 'Standard';
+
+export interface SectionSeatsInput {
+  vip: number;
+  gold: number;
+  standard: number;
+}
+
 export type PaymentStatus = 'CREATED' | 'AUTHORIZED' | 'CAPTURED' | 'FAILED' | 'REFUNDED';
 
 export type TicketStatus = 'ACTIVE' | 'CANCELLED';
+
+export type TicketPassMode = 'individual' | 'group';
+
+export type TicketVerificationStatus = 'unverified' | 'verified' | 'revoked';
+
+export type IdempotencyStatus = 'processing' | 'completed' | 'failed';
+
+export interface IdempotencyRecord {
+  id: string;
+  userId: number | null;
+  scopeKey: string;
+  idempotencyKey: string;
+  method: string;
+  path: string;
+  requestHash: string;
+  status: IdempotencyStatus;
+  responseStatus: number | null;
+  responseBody: string | null;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+}
+
+export interface WebhookEventRecord {
+  id: number;
+  provider: string;
+  eventId: string;
+  eventType: string;
+  payloadHash: string;
+  status: string;
+  createdAt: string;
+}
 
 export interface User {
   id: number;
@@ -49,6 +89,7 @@ export interface EventSeat {
   id: number;
   eventId: number;
   seatLabel: string;
+  tier?: SeatTier | null;
   status: SeatStatus;
   bookingId: number | null;
   holdExpiresAt: string | null;
@@ -63,6 +104,7 @@ export interface CreateEventInput {
   dateTime: string;
   ticketPrice: number;
   seatsAvailable: number;
+  sectionSeats?: SectionSeatsInput;
 }
 
 export type UpdateEventInput = Partial<CreateEventInput>;
@@ -87,6 +129,7 @@ export interface Booking {
   totalPrice: number;
   bookedAt: string;
   status: BookingStatus;
+  ticketMode?: TicketPassMode;
 }
 
 export interface Payment {
@@ -94,10 +137,19 @@ export interface Payment {
   bookingId: number;
   razorpayOrderId: string;
   paymentId: string | null;
+  refundId?: string | null;
+  refundedAt?: string | null;
   amountPaise: number;
   status: PaymentStatus;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TicketSeatCheckIn {
+  seatLabel: string;
+  verifiedAt: string;
+  gateId: string;
+  verifiedByName: string | null;
 }
 
 export interface Ticket {
@@ -105,8 +157,17 @@ export interface Ticket {
   bookingId: number;
   bookingSeatId: number;
   seatLabel: string;
+  passType?: TicketPassMode;
+  seatCount?: number;
+  checkedInSeats?: string[];
   ticketCode: string;
   qrCodeDataUrl: string;
+  qrToken?: string;
+  qrTokenHash?: string | null;
+  verificationStatus?: TicketVerificationStatus;
+  verifiedAt?: string | null;
+  verifiedGateId?: string | null;
+  verifiedBy?: number | null;
   checkedInAt: string | null;
   status: TicketStatus;
   createdAt: string;

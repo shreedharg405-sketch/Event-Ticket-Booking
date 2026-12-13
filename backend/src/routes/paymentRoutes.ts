@@ -1,7 +1,15 @@
-import { Router, type Request, type RequestHandler } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { ValidationError } from '../domain/errors';
 import type { AuthenticatedRequest } from '../middleware/authMiddleware';
+import type { CorrelatedRequest } from '../middleware/correlationMiddleware';
 import type { PaymentService } from '../services/paymentService';
+import type { PaymentWebhookService } from '../services/paymentWebhookService';
+
+function parseOptionalTicketMode(raw: unknown): 'individual' | 'group' | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (raw === 'individual' || raw === 'group') return raw;
+  throw new ValidationError('ticketMode must be either "individual" or "group"');
+}
 
 function parseIdParam(rawId: string | string[] | undefined, label: string): number {
   const value = Array.isArray(rawId) ? rawId[0] : rawId;
@@ -12,18 +20,15 @@ function parseIdParam(rawId: string | string[] | undefined, label: string): numb
   return parsed;
 }
 
-interface RawBodyRequest extends Request {
+interface RawBodyRequest extends CorrelatedRequest {
   rawBody?: string;
 }
 
-export function createPaymentRouter(
+export function createRazorpayWebhookHandler(
   paymentService: PaymentService,
-  authenticate: RequestHandler
-): Router {
-  const router = Router();
-
-  // Razorpay webhook relies on HMAC signature of raw payload rather than user JWT
-  router.post('/webhook', async (req: RawBodyRequest, res, next) => {
+  paymentWebhookService?: PaymentWebhookService
+): RequestHandler {
+  return async (req: RawBodyRequest, res, next) => {
     try {
       const rawBody =
         typeof req.rawBody === 'string'
@@ -31,16 +36,40 @@ export function createPaymentRouter(
           : JSON.stringify(req.body ?? {});
       const sigHeader = req.headers['x-razorpay-signature'];
       const signature = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
-      const result = await paymentService.handleWebhook(rawBody, signature);
+      const evtHeader = req.headers['x-razorpay-event-id'];
+      const eventId = Array.isArray(evtHeader) ? evtHeader[0] : evtHeader;
+
+      const result = paymentWebhookService
+        ? await paymentWebhookService.processWebhook(
+            rawBody,
+            signature,
+            eventId,
+            req.correlationId
+          )
+        : await paymentService.handleWebhook(rawBody, signature);
       res.status(200).json(result);
     } catch (error) {
       next(error);
     }
-  });
+  };
+}
+
+export function createPaymentRouter(
+  paymentService: PaymentService,
+  authenticate: RequestHandler,
+  idempotencyMiddleware?: RequestHandler,
+  paymentWebhookService?: PaymentWebhookService
+): Router {
+  const router = Router();
+  const withIdempotency: RequestHandler =
+    idempotencyMiddleware ?? ((_req, _res, next) => next());
+
+  // Razorpay webhook relies on HMAC signature of raw payload rather than user JWT
+  router.post('/webhook', createRazorpayWebhookHandler(paymentService, paymentWebhookService));
 
   router.use(authenticate);
 
-  router.post('/create-order', async (req: AuthenticatedRequest, res, next) => {
+  router.post('/create-order', withIdempotency, async (req: AuthenticatedRequest, res, next) => {
     try {
       const bookingId = Number(req.body?.bookingId);
       if (!Number.isInteger(bookingId) || bookingId < 1) {
@@ -53,17 +82,19 @@ export function createPaymentRouter(
     }
   });
 
-  router.post('/verify', async (req: AuthenticatedRequest, res, next) => {
+  router.post('/verify', withIdempotency, async (req: AuthenticatedRequest, res, next) => {
     try {
       const bookingId = Number(req.body?.bookingId);
       if (!Number.isInteger(bookingId) || bookingId < 1) {
         throw new ValidationError('Valid bookingId is required');
       }
+      const ticketMode = parseOptionalTicketMode(req.body?.ticketMode);
       const result = await paymentService.verifyPayment(req.user!.userId, {
         bookingId,
         razorpayOrderId: String(req.body?.razorpayOrderId || ''),
         razorpayPaymentId: String(req.body?.razorpayPaymentId || ''),
-        razorpaySignature: String(req.body?.razorpaySignature || '')
+        razorpaySignature: String(req.body?.razorpaySignature || ''),
+        ticketMode
       });
       res.status(200).json(result);
     } catch (error) {
@@ -71,18 +102,37 @@ export function createPaymentRouter(
     }
   });
 
-  router.post('/simulate-test', async (req: AuthenticatedRequest, res, next) => {
+  router.post('/simulate-test', withIdempotency, async (req: AuthenticatedRequest, res, next) => {
     try {
       const bookingId = Number(req.body?.bookingId);
       if (!Number.isInteger(bookingId) || bookingId < 1) {
         throw new ValidationError('Valid bookingId is required');
       }
       const outcome = req.body?.outcome === 'failure' ? 'failure' : 'success';
+      const ticketMode = parseOptionalTicketMode(req.body?.ticketMode);
       const result = await paymentService.simulateTestPayment(req.user!.userId, {
         bookingId,
         razorpayOrderId: String(req.body?.razorpayOrderId || ''),
-        outcome
+        outcome,
+        ticketMode
       });
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/refund', withIdempotency, async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const bookingId = Number(req.body?.bookingId);
+      if (!Number.isInteger(bookingId) || bookingId < 1) {
+        throw new ValidationError('Valid bookingId is required');
+      }
+      const result = await paymentService.refundPayment(
+        req.user!.userId,
+        req.user!.role,
+        bookingId
+      );
       res.status(200).json(result);
     } catch (error) {
       next(error);

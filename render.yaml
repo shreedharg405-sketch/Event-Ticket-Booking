@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: event-ticket-booking-api
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: DB_PATH
+        value: ./data/events.db
+      - key: CORS_ORIGIN
+        value: https://event-ticket-booking.pages.dev,*.pages.dev
+      - key: JWT_SECRET
+        generateValue: true
+      - key: RAZORPAY_KEY_ID
+        value: rzp_test_eventpulse_demo
+      - key: RAZORPAY_KEY_SECRET
+        generateValue: true
+      - key: RAZORPAY_WEBHOOK_SECRET
+        generateValue: true
+      - key: RAZORPAY_USE_LIVE_API
+        value: "false"
+

@@ -1,5 +1,28 @@
 import { ValidationError } from '../domain/errors';
-import type { CreateEventInput, UpdateEventInput } from '../domain/types';
+import type {
+  CreateEventInput,
+  SectionSeatsInput,
+  UpdateEventInput
+} from '../domain/types';
+
+export const CATEGORY_MAX_SEATS: Record<string, number> = {
+  hall: 90,
+  theatre: 200,
+  theater: 200,
+  conference: 300,
+  concert: 400,
+  sports: 400
+};
+
+export function assertCategorySeatLimit(category: string, totalSeats: number): void {
+  const normalized = category.trim().toLowerCase();
+  const limit = CATEGORY_MAX_SEATS[normalized];
+  if (limit !== undefined && totalSeats > limit) {
+    throw new ValidationError(
+      `Maximum seat limit for ${normalized} events is ${limit} seats`
+    );
+  }
+}
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -56,20 +79,53 @@ export function validateISODate(value: unknown, fieldName: string): string {
   return new Date(timestamp).toISOString();
 }
 
+function parseSectionSeats(raw: unknown): SectionSeatsInput | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object') {
+    throw new ValidationError('sectionSeats must be an object with vip, gold, and standard counts');
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    vip: validateNonNegativeWholeNumber(obj.vip ?? 0, 'sectionSeats.vip'),
+    gold: validateNonNegativeWholeNumber(obj.gold ?? 0, 'sectionSeats.gold'),
+    standard: validateNonNegativeWholeNumber(obj.standard ?? 0, 'sectionSeats.standard')
+  };
+}
+
 export function validateEventPayload(input: unknown): CreateEventInput {
   if (!input || typeof input !== 'object') {
     throw new ValidationError('Event payload must be a JSON object');
   }
   const data = input as Record<string, unknown>;
+  const sectionSeats = parseSectionSeats(data.sectionSeats);
+  const seatsAvailable =
+    data.seatsAvailable !== undefined
+      ? validateNonNegativeWholeNumber(data.seatsAvailable, 'seatsAvailable')
+      : sectionSeats
+      ? sectionSeats.vip + sectionSeats.gold + sectionSeats.standard
+      : validateNonNegativeWholeNumber(data.seatsAvailable, 'seatsAvailable');
+
+  if (
+    sectionSeats &&
+    sectionSeats.vip + sectionSeats.gold + sectionSeats.standard !== seatsAvailable
+  ) {
+    throw new ValidationError(
+      'Sum of VIP, Gold, and Standard section seats must equal seatsAvailable'
+    );
+  }
+
+  const category = validateNonEmptyString(data.category, 'category').toLowerCase();
+  assertCategorySeatLimit(category, seatsAvailable);
 
   return {
     eventCode: validateNonEmptyString(data.eventCode, 'eventCode').toUpperCase(),
     name: validateNonEmptyString(data.name, 'name'),
     venue: validateNonEmptyString(data.venue, 'venue'),
-    category: validateNonEmptyString(data.category, 'category').toLowerCase(),
+    category,
     dateTime: validateISODate(data.dateTime, 'dateTime'),
     ticketPrice: validateNonNegativeNumber(data.ticketPrice, 'ticketPrice'),
-    seatsAvailable: validateNonNegativeWholeNumber(data.seatsAvailable, 'seatsAvailable')
+    seatsAvailable,
+    ...(sectionSeats ? { sectionSeats } : {})
   };
 }
 
@@ -98,7 +154,22 @@ export function validateEventUpdatePayload(input: unknown): UpdateEventInput {
   if (data.ticketPrice !== undefined) {
     update.ticketPrice = validateNonNegativeNumber(data.ticketPrice, 'ticketPrice');
   }
-  if (data.seatsAvailable !== undefined) {
+  const sectionSeats = parseSectionSeats(data.sectionSeats);
+  if (sectionSeats) {
+    update.sectionSeats = sectionSeats;
+    update.seatsAvailable =
+      data.seatsAvailable !== undefined
+        ? validateNonNegativeWholeNumber(data.seatsAvailable, 'seatsAvailable')
+        : sectionSeats.vip + sectionSeats.gold + sectionSeats.standard;
+    if (
+      sectionSeats.vip + sectionSeats.gold + sectionSeats.standard !==
+      update.seatsAvailable
+    ) {
+      throw new ValidationError(
+        'Sum of VIP, Gold, and Standard section seats must equal seatsAvailable'
+      );
+    }
+  } else if (data.seatsAvailable !== undefined) {
     update.seatsAvailable = validateNonNegativeWholeNumber(data.seatsAvailable, 'seatsAvailable');
   }
 

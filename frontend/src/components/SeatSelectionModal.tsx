@@ -1,16 +1,34 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Grid3X3, Loader2, Map as MapIcon, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  Box,
+  Keyboard,
+  Loader2,
+  Map as MapIcon,
+  Sparkles,
+  X
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useBackNavigation } from '../hooks/useBackNavigation';
 import { api } from '../services/api';
 import type { BookingItem, EventItem, EventSeatItem } from '../types';
+import { Auditorium2D } from './auditorium/Auditorium2D';
+import { Auditorium3D, detectWebGLSupport } from './auditorium/Auditorium3D';
+import { KeyboardSeatPicker } from './auditorium/KeyboardSeatPicker';
+import { OpenVenueZoneSelector } from './auditorium/OpenVenueZoneSelector';
+import { SeatSelectionSummary } from './auditorium/SeatSelectionSummary';
 import {
-  detectVenueLayout,
-  partitionSeatsIntoSections,
-  VenueMapSvg
-} from './VenueSeatMap';
+  buildAuditoriumLayout,
+  findAdjacentSeatNode,
+  MAX_SEATS_PER_BOOKING,
+  type SectionFocusId,
+  type SelectedSeatItem,
+  type SeatTier
+} from './auditorium/seatLayout3D';
 
 interface SeatSelectionModalProps {
   event: EventItem;
+  initialSelectedSeatIds?: number[];
   onClose: () => void;
   onProceedToCheckout: (holdData: {
     booking: BookingItem;
@@ -21,35 +39,70 @@ interface SeatSelectionModalProps {
   onNotify: (type: 'success' | 'error', text: string) => void;
 }
 
+function isLowPowerDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const cores = navigator.hardwareConcurrency;
+  return typeof cores === 'number' && cores > 0 && cores <= 2;
+}
+
 export const SeatSelectionModal: React.FC<SeatSelectionModalProps> = ({
   event,
+  initialSelectedSeatIds,
   onClose,
   onProceedToCheckout,
   onNotify
 }) => {
   const { token } = useAuth();
+  const prefersReducedMotion = Boolean(useReducedMotion());
+
+  useBackNavigation(true, onClose);
+
   const [seats, setSeats] = useState<EventSeatItem[]>([]);
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selectedSeats, setSelectedSeats] = useState<SelectedSeatItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [holding, setHolding] = useState(false);
+  const appliedInitialRef = useRef(false);
 
-  const venueLayout = useMemo(() => detectVenueLayout(event), [event]);
-  const [viewMode, setViewMode] = useState<'venue' | 'cinema'>(() =>
-    venueLayout === 'cinema' ? 'cinema' : 'venue'
+  const webglAvailable = useMemo(() => detectWebGLSupport(), []);
+  const normalizedCategory = event.category.trim().toLowerCase();
+  const isTheatreEvent =
+    normalizedCategory === 'theatre' || normalizedCategory === 'theater';
+
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>(() =>
+    webglAvailable && !isLowPowerDevice() ? '3d' : '2d'
+  );
+  const [activePresetId, setActivePresetId] = useState<SectionFocusId>('overview');
+  const [focusedSeatId, setFocusedSeatId] = useState<number | null>(null);
+  const [keyboardTrayOpen, setKeyboardTrayOpen] = useState(false);
+
+  const auditoriumLayout = useMemo(
+    () => buildAuditoriumLayout(seats, event),
+    [seats, event]
   );
 
-  const sections = useMemo(
-    () => partitionSeatsIntoSections(seats, venueLayout),
-    [seats, venueLayout]
+  const activeTierFilter: SeatTier | 'ALL' =
+    activePresetId === 'vip'
+      ? 'VIP'
+      : activePresetId === 'gold'
+      ? 'Gold'
+      : activePresetId === 'standard'
+      ? 'Standard'
+      : 'ALL';
+
+  const nodeBySeatId = useMemo(() => {
+    const map = new Map(auditoriumLayout.nodes.map((n) => [n.seat.id, n]));
+    return map;
+  }, [auditoriumLayout.nodes]);
+
+  const selectedIds = useMemo(
+    () => selectedSeats.map((s) => s.seatId),
+    [selectedSeats]
   );
 
-  const [activeSectionId, setActiveSectionId] = useState<string>('');
-
-  useEffect(() => {
-    if (sections.length > 0 && !sections.some((s) => s.id === activeSectionId)) {
-      setActiveSectionId(sections[0].id);
-    }
-  }, [sections, activeSectionId]);
+  const maxSelectable = useMemo(() => {
+    const availableCount = seats.filter((s) => s.status === 'AVAILABLE').length;
+    return Math.min(MAX_SEATS_PER_BOOKING, Math.max(availableCount, event.seatsAvailable));
+  }, [seats, event.seatsAvailable]);
 
   useEffect(() => {
     let active = true;
@@ -76,34 +129,179 @@ export const SeatSelectionModal: React.FC<SeatSelectionModalProps> = ({
     };
   }, [token, event.id, onNotify]);
 
-  const toggleSeat = (seat: EventSeatItem) => {
-    if (seat.status !== 'AVAILABLE') return;
-    setSelectedIds((prev) =>
-      prev.includes(seat.id) ? prev.filter((id) => id !== seat.id) : [...prev, seat.id]
-    );
+  useEffect(() => {
+    if (
+      appliedInitialRef.current ||
+      !initialSelectedSeatIds ||
+      initialSelectedSeatIds.length === 0 ||
+      auditoriumLayout.nodes.length === 0
+    ) {
+      return;
+    }
+    appliedInitialRef.current = true;
+    const idSet = new Set(initialSelectedSeatIds);
+    const restored: SelectedSeatItem[] = auditoriumLayout.nodes
+      .filter((n) => idSet.has(n.seat.id) && n.seat.status === 'AVAILABLE')
+      .map((node) => ({
+        seatId: node.seat.id,
+        seatLabel: node.seat.seatLabel,
+        category: node.tier,
+        section: node.wing,
+        price: node.price
+      }));
+    if (restored.length > 0) {
+      setSelectedSeats(restored);
+    }
+  }, [auditoriumLayout.nodes, initialSelectedSeatIds]);
+
+  const toggleSeat = useCallback(
+    (seat: EventSeatItem) => {
+      if (seat.eventId !== event.id) {
+        onNotify('error', `Seat ${seat.seatLabel} does not belong to this event.`);
+        return;
+      }
+
+      if (seat.status === 'BOOKED') {
+        onNotify('error', `Seat ${seat.seatLabel} is already booked.`);
+        return;
+      }
+
+      if (seat.status === 'HELD') {
+        onNotify(
+          'error',
+          seat.heldByCurrentUser
+            ? `Seat ${seat.seatLabel} is already held in another pending reservation.`
+            : `Seat ${seat.seatLabel} is currently held by another customer.`
+        );
+        return;
+      }
+
+      if (seat.status !== 'AVAILABLE') return;
+
+      const node = nodeBySeatId.get(seat.id);
+      const seatEntry: SelectedSeatItem = {
+        seatId: seat.id,
+        seatLabel: seat.seatLabel,
+        category: node?.tier ?? 'Standard',
+        section: node?.wing ?? 'center',
+        price: node?.price ?? event.ticketPrice
+      };
+
+      setSelectedSeats((prev) => {
+        const alreadySelected = prev.some((item) => item.seatId === seat.id);
+        if (alreadySelected) {
+          return prev.filter((item) => item.seatId !== seat.id);
+        }
+        if (prev.length >= maxSelectable) {
+          onNotify(
+            'error',
+            `You can select a maximum of ${maxSelectable} seat(s) per reservation.`
+          );
+          return prev;
+        }
+        return [...prev, seatEntry];
+      });
+    },
+    [event.id, event.ticketPrice, maxSelectable, nodeBySeatId, onNotify]
+  );
+
+  const removeSeat = useCallback((seatId: number) => {
+    setSelectedSeats((prev) => prev.filter((item) => item.seatId !== seatId));
+  }, []);
+
+  const clearSelectedSeats = useCallback(() => {
+    setSelectedSeats([]);
+  }, []);
+
+  const setTierTicketCount = useCallback(
+    (tier: SeatTier, nextCount: number) => {
+      const clampedTierTarget = Math.max(0, nextCount);
+      setSelectedSeats((prev) => {
+        const otherTiers = prev.filter((item) => item.category !== tier);
+        const remainingAllowance = Math.max(0, maxSelectable - otherTiers.length);
+        const targetCount = Math.min(clampedTierTarget, remainingAllowance);
+
+        const availableNodes = auditoriumLayout.nodes.filter(
+          (n) => n.tier === tier && n.seat.status === 'AVAILABLE'
+        );
+        const picked: SelectedSeatItem[] = availableNodes
+          .slice(0, targetCount)
+          .map((node) => ({
+            seatId: node.seat.id,
+            seatLabel: node.seat.seatLabel,
+            category: node.tier,
+            section: node.wing,
+            price: node.price
+          }));
+
+        return [...otherTiers, ...picked];
+      });
+    },
+    [auditoriumLayout.nodes, maxSelectable]
+  );
+
+  const handlePickerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowRight' ||
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowDown'
+    ) {
+      e.preventDefault();
+      const dir =
+        e.key === 'ArrowLeft'
+          ? 'left'
+          : e.key === 'ArrowRight'
+          ? 'right'
+          : e.key === 'ArrowUp'
+          ? 'up'
+          : 'down';
+      const next = findAdjacentSeatNode(auditoriumLayout.nodes, focusedSeatId, dir);
+      if (next) {
+        setFocusedSeatId(next.seat.id);
+        const btn = e.currentTarget.querySelector<HTMLButtonElement>(
+          `[data-picker-seat-id="${next.seat.id}"]`
+        );
+        btn?.focus();
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (focusedSeatId !== null) setFocusedSeatId(null);
+      else setKeyboardTrayOpen(false);
+    }
   };
 
-  const selectedSeats = seats.filter((s) => selectedIds.includes(s.id));
-  const totalAmount = (selectedSeats.length * event.ticketPrice).toFixed(2);
-
-  const activeSection =
-    sections.find((s) => s.id === activeSectionId) || sections[0];
-  const visibleSeats = viewMode === 'cinema' ? seats : activeSection?.seats || seats;
-
-  // Group seats into rows of 10 with a center aisle gap (like Cinema Seat Picker image)
-  const seatRows = useMemo(() => {
-    const rows: EventSeatItem[][] = [];
-    for (let i = 0; i < visibleSeats.length; i += 10) {
-      rows.push(visibleSeats.slice(i, i + 10));
-    }
-    return rows;
-  }, [visibleSeats]);
-
   const handleHoldAndCheckout = async () => {
-    if (!token || selectedIds.length === 0) return;
+    if (!token || selectedSeats.length === 0) return;
+
+    const uniqueSeatIds = Array.from(new Set(selectedSeats.map((s) => s.seatId)));
+    if (uniqueSeatIds.length !== selectedSeats.length) {
+      onNotify('error', 'Duplicate seats detected in selection.');
+      return;
+    }
+
     setHolding(true);
     try {
-      const holdResult = await api.holdSeats(token, event.id, selectedIds);
+      const latest = await api.getEventSeats(token, event.id);
+      setSeats(latest.seats);
+      const latestById = new Map(latest.seats.map((s) => [s.id, s]));
+
+      const invalidSeats = selectedSeats.filter((sel) => {
+        const live = latestById.get(sel.seatId);
+        return !live || live.eventId !== event.id || live.status !== 'AVAILABLE';
+      });
+
+      if (invalidSeats.length > 0) {
+        const invalidIds = new Set(invalidSeats.map((s) => s.seatId));
+        setSelectedSeats((prev) => prev.filter((s) => !invalidIds.has(s.seatId)));
+        onNotify(
+          'error',
+          `Seat(s) ${invalidSeats.map((s) => s.seatLabel).join(', ')} are no longer available`
+        );
+        return;
+      }
+
+      const holdResult = await api.holdSeats(token, event.id, uniqueSeatIds);
       onProceedToCheckout(holdResult);
     } catch (err) {
       onNotify(
@@ -113,7 +311,7 @@ export const SeatSelectionModal: React.FC<SeatSelectionModalProps> = ({
       try {
         const refreshed = await api.getEventSeats(token, event.id);
         setSeats(refreshed.seats);
-        setSelectedIds([]);
+        setSelectedSeats([]);
       } catch {
         // Ignore refresh error
       }
@@ -122,280 +320,297 @@ export const SeatSelectionModal: React.FC<SeatSelectionModalProps> = ({
     }
   };
 
+  const tierCards: { tier: SeatTier; presetId: SectionFocusId; badge: string }[] = [
+    { tier: 'VIP', presetId: 'vip', badge: 'Front Orchestra' },
+    { tier: 'Gold', presetId: 'gold', badge: 'Center & Mezzanine' },
+    { tier: 'Standard', presetId: 'standard', badge: 'Upper Tier' }
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-2.5 sm:p-4 backdrop-blur-sm">
-      <div className="max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-[#D4AF37]/60 bg-white p-4 shadow-2xl sm:p-6">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-[#B8860B]">
-              {event.eventCode} &middot; {venueLayout.toUpperCase()} VENUE MAP
-            </span>
-            <h2 className="mt-0.5 text-lg font-bold text-[#4A0E17] sm:text-xl">
-              {event.name}
-            </h2>
-            <p className="text-xs text-stone-500">
-              {event.venue} &middot; ${event.ticketPrice.toFixed(2)} per seat
-            </p>
-          </div>
+    <motion.div
+      initial={prefersReducedMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+      transition={{ duration: prefersReducedMotion ? 0 : 0.22 }}
+      className="fixed inset-0 z-50 !mt-0 flex flex-col bg-[#F5F2EA] p-0"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Seat selection for ${event.name}`}
+    >
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={prefersReducedMotion ? undefined : { opacity: 0, y: 8 }}
+        transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: 'easeOut' }}
+        className="h-full w-full overflow-y-auto px-3 py-2.5 sm:px-6 sm:py-3"
+      >
+        <div className="mx-auto max-w-7xl">
+          {/* Modal Header */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E5E9] bg-white px-4 py-2.5 shadow-sm">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#B88A46]">
+                <Sparkles className="h-3.5 w-3.5" />
+                {event.eventCode} &middot;{' '}
+                {isTheatreEvent ? '3D THEATRE AUDITORIUM' : 'OPEN STAGE & ZONE PASSES'}
+              </span>
+              <h2 className="mt-0.5 text-lg font-extrabold text-[#273449] sm:text-xl">
+                {event.name}
+              </h2>
+              <p className="text-xs text-[#64748B]">
+                {event.venue} &middot; ${event.ticketPrice.toFixed(2)} per seat
+              </p>
+            </div>
 
-          <div className="flex items-center gap-2">
-            {venueLayout !== 'cinema' && (
-              <div className="flex rounded-xl border border-[#D4AF37]/40 bg-stone-50 p-0.5 text-xs font-semibold">
+            <div className="flex flex-wrap items-center gap-2">
+              {isTheatreEvent && !webglAvailable && (
+                <div
+                  className="flex rounded-xl border border-[#E2E5E9] bg-[#F5F2EA] p-0.5 text-xs font-semibold"
+                  role="group"
+                  aria-label="Choose your seating view"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === '2d'}
+                    onClick={() => setViewMode('2d')}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                      viewMode === '2d'
+                        ? 'bg-[#7B1E2B] text-white shadow-sm'
+                        : 'text-[#64748B] hover:text-[#7B1E2B]'
+                    }`}
+                  >
+                    <MapIcon className="h-3.5 w-3.5" />
+                    2D Seating Map
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === '3d'}
+                    disabled={!webglAvailable}
+                    onClick={() => setViewMode('3d')}
+                    title="3D view unavailable on this device"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[#64748B] transition disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Box className="h-3.5 w-3.5" />
+                    3D Auditorium
+                  </button>
+                </div>
+              )}
+
+              {isTheatreEvent && viewMode === '3d' && (
                 <button
                   type="button"
-                  onClick={() => setViewMode('venue')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition ${
-                    viewMode === 'venue'
-                      ? 'bg-[#7B1E2B] text-white'
-                      : 'text-stone-600 hover:text-[#7B1E2B]'
+                  onClick={() => setKeyboardTrayOpen((v) => !v)}
+                  aria-pressed={keyboardTrayOpen}
+                  aria-expanded={keyboardTrayOpen}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                    keyboardTrayOpen
+                      ? 'border-[#7B1E2B] bg-[#7B1E2B] text-white shadow-sm hover:bg-[#611520]'
+                      : 'border-[#E2E5E9] bg-white text-[#64748B] hover:border-[#B88A46] hover:text-[#273449]'
                   }`}
                 >
-                  <MapIcon className="h-3.5 w-3.5" />
-                  Venue Map
+                  {keyboardTrayOpen ? (
+                    <>
+                      <Box className="h-3.5 w-3.5" />
+                      <span>3D View</span>
+                    </>
+                  ) : (
+                    <>
+                      <Keyboard className="h-3.5 w-3.5" />
+                      <span>Keyboard Picker</span>
+                    </>
+                  )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('cinema')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition ${
-                    viewMode === 'cinema'
-                      ? 'bg-[#7B1E2B] text-white'
-                      : 'text-stone-600 hover:text-[#7B1E2B]'
-                  }`}
-                >
-                  <Grid3X3 className="h-3.5 w-3.5" />
-                  All Rows
-                </button>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
+              )}
 
-        {loading ? (
-          <div className="flex h-60 items-center justify-center">
-            <Loader2 className="h-6 w-6 animate-spin text-[#7B1E2B]" />
-          </div>
-        ) : seats.length === 0 ? (
-          <div className="rounded-xl border border-stone-200 bg-stone-50 p-8 text-center text-sm text-stone-500">
-            No seats configured for this event.
-          </div>
-        ) : (
-          <div className="space-y-5">
-            {viewMode === 'venue' && venueLayout !== 'cinema' && (
-              <div className="grid grid-cols-1 gap-4 rounded-2xl border border-stone-200 bg-stone-50/70 p-4 md:grid-cols-12">
-                {/* Left Section Selector Sidebar (like Concert/Theatre & Stadium reference) */}
-                <div className="space-y-2 md:col-span-5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                    Select a Venue Section
-                  </p>
-                  <div className="space-y-2">
-                    {sections.map((sec) => {
-                      const avail = sec.seats.filter((s) => s.status === 'AVAILABLE').length;
-                      const chosenInSec = sec.seats.filter((s) =>
-                        selectedIds.includes(s.id)
-                      ).length;
-                      const isActive = activeSection?.id === sec.id;
-
-                      return (
-                        <button
-                          key={sec.id}
-                          type="button"
-                          onClick={() => setActiveSectionId(sec.id)}
-                          className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
-                            isActive
-                              ? 'border-[#D4AF37] bg-[#7B1E2B] text-white shadow-sm'
-                              : avail === 0
-                              ? 'border-stone-200 bg-stone-100 text-stone-400'
-                              : 'border-[#D4AF37]/40 bg-white text-stone-800 hover:border-[#7B1E2B]'
-                          }`}
-                        >
-                          <div>
-                            <p className="text-sm font-bold">{sec.name}</p>
-                            <p
-                              className={`text-[11px] ${
-                                isActive ? 'text-[#F3D88C]' : 'text-stone-500'
-                              }`}
-                            >
-                              {sec.subtitle}
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="text-xs font-extrabold">
-                              ${event.ticketPrice.toFixed(0)}
-                            </p>
-                            <p
-                              className={`text-[11px] font-semibold ${
-                                isActive
-                                  ? 'text-white'
-                                  : avail === 0
-                                  ? 'text-stone-400'
-                                  : 'text-emerald-700'
-                              }`}
-                            >
-                              {avail} left
-                              {chosenInSec > 0 ? ` (${chosenInSec} picked)` : ''}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Right Interactive Venue Map SVG */}
-                <div className="flex flex-col items-center justify-center rounded-xl border border-stone-200 bg-white p-3 md:col-span-7">
-                  <VenueMapSvg
-                    layout={venueLayout}
-                    sections={sections}
-                    activeSectionId={activeSection?.id || ''}
-                    selectedSeatIds={selectedIds}
-                    onSelectSection={setActiveSectionId}
-                  />
-                  <p className="mt-1 text-[11px] text-stone-400">
-                    Tap any highlighted venue section to pick exact seats below
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Seat Picker Grid with Aisle & Row Numbers (like Cinema/Hall Seat Picker) */}
-            <div className="rounded-2xl border border-stone-200 bg-white p-3.5 sm:p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#4A0E17]">
-                  {viewMode === 'cinema'
-                    ? 'Auditorium Seat Layout'
-                    : `${activeSection?.name || 'Section'} — Pick Exact Seats`}
-                </p>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-stone-600">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-3 w-3 rounded bg-[#4ADE80] border border-emerald-600" />
-                    Available
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-3 w-3 rounded bg-[#7B1E2B] border border-[#D4AF37]" />
-                    Selected
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-3 w-3 rounded border-2 border-[#D4AF37] bg-[#D4AF37]/20" />
-                    Held by you
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-3 w-3 rounded bg-stone-300" />
-                    Occupied
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-2 overflow-x-auto pb-1">
-                {seatRows.map((rowSeats, rowIdx) => {
-                  const leftHalf = rowSeats.slice(0, 5);
-                  const rightHalf = rowSeats.slice(5, 10);
-                  const rowNum = rowIdx + 1;
-
-                  const renderSeatBtn = (seat: EventSeatItem) => {
-                    const isSelected = selectedIds.includes(seat.id);
-                    const isAvailable = seat.status === 'AVAILABLE';
-                    const isHeldByMe =
-                      seat.status === 'HELD' && seat.heldByCurrentUser;
-
-                    let seatClass =
-                      'bg-stone-200 border-stone-300 text-stone-400 cursor-not-allowed';
-                    if (isSelected) {
-                      seatClass =
-                        'bg-[#7B1E2B] border-[#D4AF37] text-white ring-2 ring-[#D4AF37]/40';
-                    } else if (isAvailable) {
-                      seatClass =
-                        'bg-[#4ADE80]/85 border-emerald-600/60 text-emerald-950 hover:bg-[#7B1E2B] hover:text-white hover:border-[#D4AF37] cursor-pointer';
-                    } else if (isHeldByMe) {
-                      seatClass =
-                        'bg-[#D4AF37]/25 border-2 border-[#D4AF37] text-[#8A610C] cursor-not-allowed';
-                    } else if (seat.status === 'BOOKED') {
-                      seatClass =
-                        'bg-stone-300 border-stone-400 text-stone-500 cursor-not-allowed';
-                    }
-
-                    return (
-                      <button
-                        key={seat.id}
-                        type="button"
-                        disabled={!isAvailable}
-                        onClick={() => toggleSeat(seat)}
-                        title={`Seat ${seat.seatLabel} (${seat.status})`}
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border text-[10px] font-bold transition sm:h-9 sm:w-9 sm:text-xs ${seatClass}`}
-                      >
-                        {seat.seatLabel}
-                      </button>
-                    );
-                  };
-
-                  return (
-                    <div
-                      key={rowIdx}
-                      className="flex items-center justify-center gap-2 sm:gap-3"
-                    >
-                      <span className="w-4 shrink-0 text-right text-[11px] font-bold text-stone-400">
-                        {rowNum}
-                      </span>
-                      <div className="flex items-center gap-1 sm:gap-1.5">
-                        {leftHalf.map(renderSeatBtn)}
-                      </div>
-                      <div className="w-3 shrink-0 sm:w-6" aria-hidden="true" />
-                      <div className="flex items-center gap-1 sm:gap-1.5">
-                        {rightHalf.map(renderSeatBtn)}
-                      </div>
-                      <span className="w-4 shrink-0 text-left text-[11px] font-bold text-stone-400">
-                        {rowNum}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="mt-4 rounded-full bg-[#4A0E17] py-1.5 text-center text-[11px] font-bold uppercase tracking-[0.25em] text-[#F3D88C]">
-                {venueLayout === 'cinema' ? 'SCREEN' : 'STAGE'}
-              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close seat selection"
+                className="rounded-lg p-2 text-[#64748B] transition hover:bg-[#F5F2EA] hover:text-[#273449]"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
           </div>
-        )}
 
-        <div className="mt-5 flex flex-col justify-between gap-3 rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/10 p-4 sm:flex-row sm:items-center">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#8A610C]">
-              {selectedSeats.length > 0
-                ? `Selected: ${selectedSeats.map((s) => s.seatLabel).join(', ')}`
-                : 'Select one or more available seats'}
-            </p>
-            <p className="mt-0.5 text-lg font-extrabold text-[#4A0E17]">
-              {selectedSeats.length} ticket(s) &middot; ${totalAmount}
-            </p>
-          </div>
+          {loading ? (
+            <div className="flex h-72 flex-col items-center justify-center gap-2">
+              <Loader2 className="h-7 w-7 animate-spin text-[#7B1E2B]" />
+              <p className="text-xs font-semibold text-stone-500">
+                Loading live auditorium seat availability...
+              </p>
+            </div>
+          ) : seats.length === 0 ? (
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-8 text-center text-sm text-stone-500">
+              No seats configured for this event.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              {/* Left / Center Theatre 3D Auditorium OR Open Venue Zone Selector */}
+              <div className="space-y-2.5 lg:col-span-8">
+                {!isTheatreEvent ? (
+                  <OpenVenueZoneSelector
+                    event={event}
+                    layout={auditoriumLayout}
+                    selectedSeats={selectedSeats}
+                    maxSelectable={maxSelectable}
+                    onChangeTierCount={setTierTicketCount}
+                  />
+                ) : (
+                  <>
+                    {/* Tier Filter / Section Switcher */}
+                    <div className="grid grid-cols-3 gap-2">
+                      {tierCards.map(({ tier, presetId, badge }) => {
+                        const stats = auditoriumLayout.tierCounts[tier];
+                        const isActive = activePresetId === presetId;
+                        return (
+                          <button
+                            key={tier}
+                            type="button"
+                            onClick={() =>
+                              setActivePresetId((prev) =>
+                                prev === presetId ? 'overview' : presetId
+                              )
+                            }
+                            className={`rounded-xl border px-3 py-2 text-left shadow-sm transition ${
+                              isActive
+                                ? 'border-[#D4AF37] bg-[#7B1E2B] text-white'
+                                : 'border-[#E2E5E9] bg-white text-[#273449] hover:border-[#7B1E2B]/50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-extrabold">{tier}</span>
+                              <span
+                                className={`text-[11px] font-bold ${
+                                  isActive ? 'text-[#F3D88C]' : 'text-[#B88A46]'
+                                }`}
+                              >
+                                ${event.ticketPrice.toFixed(0)}
+                              </span>
+                            </div>
+                            <p
+                              className={`text-[10px] ${
+                                isActive ? 'text-rose-100' : 'text-[#64748B]'
+                              }`}
+                            >
+                              {badge} &middot; {stats.available}/{stats.total} left
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-100"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={selectedIds.length === 0 || holding}
-              onClick={handleHoldAndCheckout}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#D4AF37]/60 bg-[#7B1E2B] px-5 py-2 text-sm font-semibold text-white shadow-md shadow-[#7B1E2B]/20 hover:bg-[#611520] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <span>{holding ? 'Reserving...' : 'Hold & Pay'}</span>
-              <ArrowRight className="h-4 w-4 text-[#F3D88C]" />
-            </button>
-          </div>
+                    {viewMode === '3d' ? (
+                      keyboardTrayOpen ? (
+                        <motion.div
+                          key="view-keyboard-picker"
+                          initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+                        >
+                          <KeyboardSeatPicker
+                            layout={auditoriumLayout}
+                            selectedIds={selectedIds}
+                            onKeyDown={handlePickerKeyDown}
+                            onFocusSeat={setFocusedSeatId}
+                            onToggleSeat={toggleSeat}
+                          />
+                        </motion.div>
+                      ) : (
+                        <motion.div
+                          key="view-3d"
+                          initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+                        >
+                          <Auditorium3D
+                            event={event}
+                            layout={auditoriumLayout}
+                            selectedIds={selectedIds}
+                            focusedSeatId={focusedSeatId}
+                            activePresetId={activePresetId}
+                            reducedMotion={prefersReducedMotion}
+                            onSelectPreset={setActivePresetId}
+                            onToggleSeat={toggleSeat}
+                            onWebGLUnavailable={() => setViewMode('2d')}
+                          />
+                        </motion.div>
+                      )
+                    ) : (
+                      <Auditorium2D
+                        key="view-2d"
+                        event={event}
+                        layout={auditoriumLayout}
+                        selectedIds={selectedIds}
+                        activeTierFilter={activeTierFilter}
+                        reducedMotion={prefersReducedMotion}
+                        onSelectTier={(tier) =>
+                          setActivePresetId(
+                            tier === 'VIP'
+                              ? 'vip'
+                              : tier === 'Gold'
+                              ? 'gold'
+                              : tier === 'Standard'
+                              ? 'standard'
+                              : 'overview'
+                          )
+                        }
+                        onToggleSeat={toggleSeat}
+                      />
+                    )}
+
+                    {/* High-Contrast Luxury Seat Status Legend */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E5E9] bg-white px-3.5 py-2.5 text-[11px] font-medium text-[#273449] shadow-sm">
+                      <div className="flex flex-wrap items-center gap-3.5">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-3 w-3 rounded-sm bg-[#20A879] shadow-sm" />
+                          Available
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-3 w-3 rounded-sm bg-[#3478F6] ring-2 ring-[#3478F6]/30" />
+                          Selected
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-3 w-3 rounded-sm bg-[#E5AC35]" />
+                          Held by you
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-3 w-3 rounded-sm bg-[#929BA7]" />
+                          Held by other
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-3 w-3 rounded-sm bg-[#D96B78]" />
+                          Booked
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-3 w-3 rounded-sm border border-[#B88A46] bg-[#C49A52]" />
+                          VIP Accent
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Right Floating Checkout Summary */}
+              <div className="lg:col-span-4">
+                <div className="lg:sticky lg:top-2">
+                  <SeatSelectionSummary
+                    selectedSeats={selectedSeats}
+                    holding={holding}
+                    maxSelectable={maxSelectable}
+                    isOpenVenue={!isTheatreEvent}
+                    reducedMotion={prefersReducedMotion}
+                    onRemoveSeat={removeSeat}
+                    onClearAll={clearSelectedSeats}
+                    onClose={onClose}
+                    onHoldAndCheckout={handleHoldAndCheckout}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

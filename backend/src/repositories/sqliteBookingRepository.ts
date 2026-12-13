@@ -8,6 +8,7 @@ import type {
   PaymentStatus,
   SeatStatus,
   Ticket,
+  TicketPassMode,
   TicketStatus
 } from '../domain/types';
 import type { CreateBookingRecord, IBookingRepository } from './interfaces';
@@ -20,7 +21,8 @@ function mapBookingRow(row: Record<string, unknown>): Booking {
     tickets: Number(row.tickets),
     totalPrice: Number(row.total_price),
     bookedAt: String(row.booked_at),
-    status: String(row.status) as BookingStatus
+    status: String(row.status) as BookingStatus,
+    ticketMode: (row.ticket_mode ? String(row.ticket_mode) : 'individual') as TicketPassMode
   };
 }
 
@@ -158,6 +160,12 @@ export class SqliteBookingRepository implements IBookingRepository {
     return this.findById(id);
   }
 
+  updateTicketMode(id: number, ticketMode: TicketPassMode): void {
+    this.db
+      .prepare('UPDATE bookings SET ticket_mode = ? WHERE id = ?')
+      .run(ticketMode, id);
+  }
+
   private hydrateBookingRow(row: Record<string, unknown>): BookingWithEvent {
     const bookingId = Number(row.b_id);
 
@@ -205,6 +213,8 @@ export class SqliteBookingRepository implements IBookingRepository {
       bookingId: Number(t.booking_id),
       bookingSeatId: Number(t.booking_seat_id),
       seatLabel: String(t.seat_label),
+      passType: (t.pass_type ? String(t.pass_type) : 'individual') as TicketPassMode,
+      seatCount: t.seat_count === undefined || t.seat_count === null ? 1 : Number(t.seat_count),
       ticketCode: String(t.ticket_code),
       qrCodeDataUrl: String(t.qr_code_data_url),
       checkedInAt: t.checked_in_at === null ? null : String(t.checked_in_at),

@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Calendar,
+  ChevronDown,
   LogOut,
+  Mail,
   QrCode,
   ScanLine,
   ShieldCheck,
@@ -10,6 +12,7 @@ import {
   User as UserIcon
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useBackNavigation } from '../hooks/useBackNavigation';
 
 export type ActiveTab = 'events' | 'bookings' | 'tickets' | 'validator' | 'admin';
 
@@ -20,6 +23,65 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({ activeTab, onChangeTab }) => {
   const { user, logout } = useAuth();
+  const [profileMenu, setProfileMenu] = useState<'mobile' | 'desktop' | null>(null);
+  const desktopProfileRef = useRef<HTMLDivElement | null>(null);
+  const mobileProfileRef = useRef<HTMLDivElement | null>(null);
+
+  useBackNavigation(profileMenu !== null, () => setProfileMenu(null));
+
+  useEffect(() => {
+    if (!profileMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        !desktopProfileRef.current?.contains(target) &&
+        !mobileProfileRef.current?.contains(target)
+      ) {
+        setProfileMenu(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProfileMenu(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [profileMenu]);
+
+  const renderProfilePopover = (which: 'mobile' | 'desktop') =>
+    user && profileMenu === which ? (
+      <div
+        role="dialog"
+        aria-label="Account details"
+        className="absolute right-0 top-full z-50 mt-2 w-72 rounded-2xl border border-[#D4AF37]/50 bg-white p-4 shadow-xl"
+      >
+        <p className="text-[10px] font-bold uppercase tracking-wider text-[#B8860B]">
+          Signed In Account
+        </p>
+        <div className="mt-2 flex items-start gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#D4AF37]/60 bg-[#7B1E2B]/10 text-[#7B1E2B]">
+            {user.role === 'admin' ? (
+              <ShieldCheck className="h-4 w-4 text-[#B8860B]" />
+            ) : (
+              <UserIcon className="h-4 w-4" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold text-[#4A0E17]">{user.name}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-stone-600">
+              <Mail className="h-3.5 w-3.5 shrink-0 text-[#B8860B]" />
+              <span className="truncate">{user.email}</span>
+            </p>
+            <span className="mt-2 inline-block rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#8A610C]">
+              Role: {user.role}
+            </span>
+          </div>
+        </div>
+      </div>
+    ) : null;
   const isAdmin = user?.role === 'admin';
   const canValidate = user?.role === 'admin' || user?.role === 'validator';
 
@@ -65,15 +127,26 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, onChangeTab }) => {
 
           <div className="flex items-center gap-2 lg:hidden">
             {user && (
-              <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                  user.role === 'admin'
-                    ? 'border-[#D4AF37]/50 bg-[#D4AF37]/20 text-[#8A610C]'
-                    : 'border-[#7B1E2B]/20 bg-[#7B1E2B]/10 text-[#7B1E2B]'
-                }`}
-              >
-                {user.role}
-              </span>
+              <div ref={mobileProfileRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setProfileMenu((prev) => (prev === 'mobile' ? null : 'mobile'))
+                  }
+                  aria-expanded={profileMenu === 'mobile'}
+                  aria-label="View profile details"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/50 bg-stone-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#7B1E2B] transition hover:border-[#7B1E2B]"
+                >
+                  {user.role === 'admin' ? (
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#B8860B]" />
+                  ) : (
+                    <UserIcon className="h-3.5 w-3.5 text-[#7B1E2B]" />
+                  )}
+                  <span>{user.role}</span>
+                  <ChevronDown className="h-3 w-3 text-stone-400" />
+                </button>
+                {renderProfilePopover('mobile')}
+              </div>
             )}
             <button
               type="button"
@@ -106,22 +179,38 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, onChangeTab }) => {
 
         <div className="hidden items-center gap-3 lg:flex">
           {user && (
-            <div className="flex items-center gap-2 rounded-full border border-[#D4AF37]/50 bg-stone-50 px-3 py-1.5 text-xs">
-              {user.role === 'admin' ? (
-                <ShieldCheck className="h-4 w-4 text-[#B8860B]" />
-              ) : (
-                <UserIcon className="h-4 w-4 text-[#7B1E2B]" />
-              )}
-              <span className="font-semibold text-stone-800">{user.name}</span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                  user.role === 'admin'
-                    ? 'border border-[#D4AF37]/50 bg-[#D4AF37]/20 text-[#8A610C]'
-                    : 'bg-[#7B1E2B]/10 text-[#7B1E2B]'
-                }`}
+            <div ref={desktopProfileRef} className="relative">
+              <button
+                type="button"
+                onClick={() =>
+                  setProfileMenu((prev) => (prev === 'desktop' ? null : 'desktop'))
+                }
+                aria-expanded={profileMenu === 'desktop'}
+                aria-label="View profile details"
+                className="flex items-center gap-2 rounded-full border border-[#D4AF37]/50 bg-stone-50 px-3 py-1.5 text-xs transition hover:border-[#7B1E2B] hover:bg-white"
               >
-                {user.role}
-              </span>
+                {user.role === 'admin' ? (
+                  <ShieldCheck className="h-4 w-4 text-[#B8860B]" />
+                ) : (
+                  <UserIcon className="h-4 w-4 text-[#7B1E2B]" />
+                )}
+                <span className="font-semibold text-stone-800">{user.name}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                    user.role === 'admin'
+                      ? 'border border-[#D4AF37]/50 bg-[#D4AF37]/20 text-[#8A610C]'
+                      : 'bg-[#7B1E2B]/10 text-[#7B1E2B]'
+                  }`}
+                >
+                  {user.role}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-stone-400 transition-transform ${
+                    profileMenu === 'desktop' ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {renderProfilePopover('desktop')}
             </div>
           )}
           <button

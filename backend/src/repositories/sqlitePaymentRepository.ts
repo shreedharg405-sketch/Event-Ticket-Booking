@@ -8,6 +8,8 @@ function mapPaymentRow(row: Record<string, unknown>): Payment {
     bookingId: Number(row.booking_id),
     razorpayOrderId: String(row.razorpay_order_id),
     paymentId: row.payment_id === null ? null : String(row.payment_id),
+    refundId: row.refund_id === undefined || row.refund_id === null ? null : String(row.refund_id),
+    refundedAt: row.refunded_at === undefined || row.refunded_at === null ? null : String(row.refunded_at),
     amountPaise: Number(row.amount_paise),
     status: String(row.status) as PaymentStatus,
     createdAt: String(row.created_at),
@@ -50,6 +52,13 @@ export class SqlitePaymentRepository implements IPaymentRepository {
     return row ? mapPaymentRow(row) : null;
   }
 
+  findByPaymentId(paymentId: string): Payment | null {
+    const row = this.db
+      .prepare('SELECT * FROM payments WHERE payment_id = ?')
+      .get(paymentId);
+    return row ? mapPaymentRow(row) : null;
+  }
+
   updateStatus(
     id: number,
     status: PaymentStatus,
@@ -67,6 +76,16 @@ export class SqlitePaymentRepository implements IPaymentRepository {
         .prepare(`UPDATE payments SET status = ?, updated_at = ? WHERE id = ?`)
         .run(status, now, id);
     }
+    const row = this.db.prepare('SELECT * FROM payments WHERE id = ?').get(id);
+    return row ? mapPaymentRow(row) : null;
+  }
+
+  markRefunded(id: number, refundId: string, refundedAt: string): Payment | null {
+    this.db
+      .prepare(
+        `UPDATE payments SET status = 'REFUNDED', refund_id = ?, refunded_at = ?, updated_at = ? WHERE id = ?`
+      )
+      .run(refundId, refundedAt, refundedAt, id);
     const row = this.db.prepare('SELECT * FROM payments WHERE id = ?').get(id);
     return row ? mapPaymentRow(row) : null;
   }

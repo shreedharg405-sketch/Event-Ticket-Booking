@@ -14,4 +14,52 @@
   .gold-shimmer-border {
     background: linear-gradient(90deg, #b8860b, #e3c36d, #c79224, #f7efd2, #a97319);
   }
+
+  .intro-floating-particle {
+    animation: introParticleFloat 6s ease-in-out infinite;
+  }
+
+  .intro-gold-letter {
+    background-image: linear-gradient(
+      115deg,
+      #fff9e2 0%,
+      #e6bd5c 28%,
+      #a6741a 46%,
+      #fffdf4 53%,
+      #e6bd5c 62%,
+      #a6741a 100%
+    );
+    background-size: 240% 100%;
+    background-position: 100% 0%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: introLetterSweep 1.6s ease-out 0.35s forwards;
+  }
+
+  @keyframes introParticleFloat {
+    0%,
+    100% {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(8px, -18px, 0) scale(1.25);
+    }
+  }
+
+  @keyframes introLetterSweep {
+    0% {
+      background-position: 110% 0%;
+    }
+    100% {
+      background-position: 0% 0%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .intro-floating-particle,
+    .intro-gold-letter {
+      animation: none;
+    }
+  }
 }

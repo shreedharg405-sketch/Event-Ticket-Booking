@@ -11,6 +11,7 @@ import type {
   ISeatRepository
 } from '../repositories/interfaces';
 import {
+  assertCategorySeatLimit,
   validateEventPayload,
   validateEventUpdatePayload,
   validateISODate,
@@ -157,6 +158,9 @@ export class EventService {
     }
 
     const update = validateEventUpdatePayload(input);
+    const effectiveCategory = update.category ?? existing.category;
+    const effectiveSeats = update.seatsAvailable ?? existing.seatsAvailable;
+    assertCategorySeatLimit(effectiveCategory, effectiveSeats);
 
     if (update.eventCode) {
       const codeOwner = this.eventRepository.findByEventCode(update.eventCode);
@@ -165,11 +169,13 @@ export class EventService {
       }
     }
 
-    const updated = this.eventRepository.update(id, update);
-    if (!updated) {
-      throw new NotFoundError('Event not found');
-    }
-    return updated;
+    return runInTransaction(this.db, () => {
+      const updated = this.eventRepository.update(id, update);
+      if (!updated) {
+        throw new NotFoundError('Event not found');
+      }
+      return updated;
+    });
   }
 
   deleteEvent(id: number): void {
@@ -187,6 +193,9 @@ export class EventService {
       if (!existing) {
         throw new NotFoundError('Event not found');
       }
+
+      const currentTotal = existing.totalSeats || existing.seatsAvailable;
+      assertCategorySeatLimit(existing.category, currentTotal + validSeats);
 
       this.seatRepository.createSeatsForEvent(id, validSeats);
       const updated = this.eventRepository.syncAvailableSeatsCount(id);

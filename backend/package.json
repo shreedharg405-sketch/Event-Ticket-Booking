@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "RESTful Event Ticket Booking System API built with TDD, TypeScript, Express, and SQLite",
   "main": "dist/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
@@ -12,11 +15,13 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@types/nodemailer": "^8.0.2",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^10.6.6",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
@@ -34,4 +39,3 @@
     "vitest": "^2.1.8"
   }
 }
-

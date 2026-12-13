@@ -1,13 +1,24 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { NextFunction, Response } from 'express';
 import { AppError } from '../domain/errors';
+import { logger } from '../utils/logger';
+import type { IdempotentRequest } from './idempotencyMiddleware';
 
 export function errorHandler(
   err: unknown,
-  _req: Request,
+  req: IdempotentRequest,
   res: Response,
   _next: NextFunction
 ): void {
   if (err instanceof AppError) {
+    logger.warn('Request failed with domain error', {
+      correlationId: req.correlationId,
+      idempotencyKey: req.idempotencyKey,
+      userId: req.user?.userId,
+      method: req.method,
+      path: req.originalUrl,
+      statusCode: err.statusCode,
+      error: err.message
+    });
     res.status(err.statusCode).json({ error: err.message });
     return;
   }
@@ -17,7 +28,14 @@ export function errorHandler(
     return;
   }
 
-  console.error('Unexpected error:', err);
+  logger.error('Unexpected unhandled error', {
+    correlationId: req.correlationId,
+    idempotencyKey: req.idempotencyKey,
+    userId: req.user?.userId,
+    method: req.method,
+    path: req.originalUrl,
+    error: err instanceof Error ? err.stack ?? err.message : String(err)
+  });
   res.status(500).json({ error: 'Internal server error' });
 }
 

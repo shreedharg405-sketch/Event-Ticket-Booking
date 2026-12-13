@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { PlusCircle, X } from 'lucide-react';
+import { useBackNavigation } from '../hooks/useBackNavigation';
 import type { EventItem } from '../types';
 
 interface AddSeatsModalProps {
@@ -15,6 +16,7 @@ export const AddSeatsModal: React.FC<AddSeatsModalProps> = ({
   onClose,
   onConfirm
 }) => {
+  useBackNavigation(true, onClose);
   const [seats, setSeats] = useState('25');
 
   const handleSubmit = async (e: React.FormEvent) => {

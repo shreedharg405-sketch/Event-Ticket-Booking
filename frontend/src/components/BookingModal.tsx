@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Minus, Plus, Ticket, X } from 'lucide-react';
+import { useBackNavigation } from '../hooks/useBackNavigation';
 import type { EventItem } from '../types';
 
 interface BookingModalProps {
@@ -15,6 +16,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   onClose,
   onConfirm
 }) => {
+  useBackNavigation(true, onClose);
   const [tickets, setTickets] = useState(1);
 
   const totalPrice = (event.ticketPrice * tickets).toFixed(2);

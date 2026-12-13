@@ -1,5 +1,5 @@
 import { generateSeatLabel, type SqliteDatabase } from '../db/database';
-import type { EventSeat, SeatStatus } from '../domain/types';
+import type { EventSeat, SeatStatus, SeatTier } from '../domain/types';
 import type { ISeatRepository } from './interfaces';
 
 function mapSeatRow(row: Record<string, unknown>): EventSeat {
@@ -7,6 +7,10 @@ function mapSeatRow(row: Record<string, unknown>): EventSeat {
     id: Number(row.id),
     eventId: Number(row.event_id),
     seatLabel: String(row.seat_label),
+    tier:
+      row.tier === 'VIP' || row.tier === 'Gold' || row.tier === 'Standard'
+        ? (row.tier as SeatTier)
+        : null,
     status: String(row.status) as SeatStatus,
     bookingId: row.booking_id === null ? null : Number(row.booking_id),
     holdExpiresAt: row.hold_expires_at === null ? null : String(row.hold_expires_at)

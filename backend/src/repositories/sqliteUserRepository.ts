@@ -43,5 +43,25 @@ export class SqliteUserRepository implements IUserRepository {
       .get(id);
     return row ? mapUserRow(row) : null;
   }
+
+  findByRole(role: UserRole): User[] {
+    const rows = this.db
+      .prepare(
+        'SELECT id, name, email, password_hash, role, created_at FROM users WHERE role = ? ORDER BY id DESC'
+      )
+      .all(role);
+    return rows.map(mapUserRow);
+  }
+
+  updatePasswordHash(userId: number, passwordHash: string): void {
+    this.db
+      .prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+      .run(passwordHash, userId);
+  }
+
+  deleteById(id: number): boolean {
+    const result = this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    return Number(result.changes) > 0;
+  }
 }
 

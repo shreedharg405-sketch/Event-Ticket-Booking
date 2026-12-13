@@ -39,14 +39,21 @@ enum TicketStatus {
   CANCELLED
 }
 
+enum IdempotencyStatus {
+  processing
+  completed
+  failed
+}
+
 model User {
-  id           Int       @id @default(autoincrement())
-  name         String
-  email        String    @unique
-  passwordHash String    @map("password_hash")
-  role         UserRole  @default(user)
-  createdAt    DateTime  @default(now()) @map("created_at")
-  bookings     Booking[]
+  id              Int              @id @default(autoincrement())
+  name            String
+  email           String           @unique
+  passwordHash    String           @map("password_hash")
+  role            UserRole         @default(user)
+  createdAt       DateTime         @default(now()) @map("created_at")
+  bookings        Booking[]
+  idempotencyKeys IdempotencyKey[]
 
   @@map("users")
 }
@@ -116,7 +123,9 @@ model Payment {
   id              Int           @id @default(autoincrement())
   bookingId       Int           @map("booking_id")
   razorpayOrderId String        @unique @map("razorpay_order_id")
-  paymentId       String?       @map("payment_id")
+  paymentId       String?       @unique @map("payment_id")
+  refundId        String?       @unique @map("refund_id")
+  refundedAt      DateTime?     @map("refunded_at")
   amountPaise     Int           @map("amount_paise")
   status          PaymentStatus
   createdAt       DateTime      @default(now()) @map("created_at")
@@ -126,17 +135,63 @@ model Payment {
   @@map("payments")
 }
 
+model IdempotencyKey {
+  id             String            @id @default(uuid())
+  userId         Int?              @map("user_id")
+  scopeKey       String            @map("scope_key")
+  idempotencyKey String            @map("idempotency_key")
+  method         String
+  path           String
+  requestHash    String            @map("request_hash")
+  status         IdempotencyStatus @default(processing)
+  responseStatus Int?              @map("response_status")
+  responseBody   Json?             @map("response_body")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+  expiresAt      DateTime          @map("expires_at")
+  user           User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([scopeKey, method, path, idempotencyKey])
+  @@index([expiresAt])
+  @@index([status, updatedAt])
+  @@map("idempotency_keys")
+}
+
+model WebhookEvent {
+  id          Int      @id @default(autoincrement())
+  provider    String
+  eventId     String   @map("event_id")
+  eventType   String   @map("event_type")
+  payloadHash String   @map("payload_hash")
+  status      String   @default("processed")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([provider, eventId])
+  @@map("webhook_events")
+}
+
+enum VerificationStatus {
+  unverified
+  verified
+  revoked
+}
+
 model Ticket {
-  id            Int          @id @default(autoincrement())
-  bookingId     Int          @map("booking_id")
-  bookingSeatId Int          @map("booking_seat_id")
-  seatLabel     String       @map("seat_label")
-  ticketCode    String       @unique @map("ticket_code")
-  qrCodeDataUrl String       @map("qr_code_data_url")
-  checkedInAt   DateTime?    @map("checked_in_at")
-  status        TicketStatus @default(ACTIVE)
-  createdAt     DateTime     @default(now()) @map("created_at")
-  booking       Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  id                 Int                @id @default(autoincrement())
+  bookingId          Int                @map("booking_id")
+  bookingSeatId      Int                @map("booking_seat_id")
+  seatLabel          String             @map("seat_label")
+  ticketCode         String             @unique @map("ticket_code")
+  qrTokenHash        String?            @unique @map("qr_token_hash")
+  qrCodeDataUrl      String             @map("qr_code_data_url")
+  verificationStatus VerificationStatus @default(unverified) @map("verification_status")
+  verifiedAt         DateTime?          @map("verified_at")
+  verifiedGateId     String?            @map("verified_gate_id")
+  verifiedBy         Int?               @map("verified_by")
+  checkedInAt        DateTime?          @map("checked_in_at")
+  status             TicketStatus       @default(ACTIVE)
+  createdAt          DateTime           @default(now()) @map("created_at")
+  booking            Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
   @@map("tickets")
 }

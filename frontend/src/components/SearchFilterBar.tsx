@@ -77,6 +77,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
           <option value="">All Categories</option>
           <option value="concert">Concert</option>
           <option value="conference">Conference</option>
+          <option value="hall">Hall</option>
           <option value="sports">Sports</option>
           <option value="theatre">Theatre</option>
         </select>

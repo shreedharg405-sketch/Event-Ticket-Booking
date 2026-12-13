@@ -10,7 +10,7 @@ describe('Razorpay Payments & QR Tickets (Integration)', () => {
   let eventId: number;
   let seatIds: number[];
 
-  const futureDate = new Date(Date.now() + 7 * 86_400_000).toISOString();
+  const futureDate = new Date(Date.now() + 60 * 60_000).toISOString();
 
   beforeEach(async () => {
     ctx = createTestContext();
@@ -216,6 +216,114 @@ describe('Razorpay Payments & QR Tickets (Integration)', () => {
       .get('/api/tickets/me')
       .set('Authorization', `Bearer ${userToken}`);
     expect(myTickets.body.tickets).toHaveLength(0);
+  });
+
+  it('issues a single shared group QR ticket when ticketMode is group and validates it once at the gate', async () => {
+    const holdRes = await request(ctx.app)
+      .post(`/api/events/${eventId}/hold-seats`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ seatIds });
+    expect(holdRes.status).toBe(201);
+    const bookingId = holdRes.body.booking.id;
+
+    const orderRes = await request(ctx.app)
+      .post('/api/payments/create-order')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ bookingId });
+    expect(orderRes.status).toBe(201);
+    const orderId = orderRes.body.payment.razorpayOrderId;
+
+    const badModeRes = await request(ctx.app)
+      .post('/api/payments/simulate-test')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        bookingId,
+        razorpayOrderId: orderId,
+        outcome: 'success',
+        ticketMode: 'invalid_mode'
+      });
+    expect(badModeRes.status).toBe(400);
+
+    const simRes = await request(ctx.app)
+      .post('/api/payments/simulate-test')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        bookingId,
+        razorpayOrderId: orderId,
+        outcome: 'success',
+        ticketMode: 'group'
+      });
+    expect(simRes.status).toBe(200);
+    expect(simRes.body.booking.status).toBe('confirmed');
+    expect(simRes.body.tickets).toHaveLength(1);
+    expect(simRes.body.tickets[0].passType).toBe('group');
+    expect(simRes.body.tickets[0].seatCount).toBe(2);
+    expect(simRes.body.tickets[0].seatLabel).toBe('A1, A2');
+    expect(simRes.body.tickets[0].ticketCode).toMatch(/^TKT-GRP-PAY-101-/);
+
+    const qrToken = simRes.body.tickets[0].qrToken as string;
+
+    // 1st scan: returns GROUP_CHECKIN with all 2 seats waiting
+    const gateScan1 = await request(ctx.app)
+      .post('/api/gate/validate')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ qrToken, gateId: 'GATE-01' });
+    expect(gateScan1.status).toBe(200);
+    expect(gateScan1.body.status).toBe('GROUP_CHECKIN');
+    expect(gateScan1.body.allSeats).toEqual(['A1', 'A2']);
+    expect(gateScan1.body.remainingSeats).toEqual(['A1', 'A2']);
+    expect(gateScan1.body.checkedInSeats).toEqual([]);
+
+    // Admit only 1 member (A1), leaving A2 waiting
+    const admit1 = await request(ctx.app)
+      .post('/api/gate/validate/group-admit')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ qrToken, gateId: 'GATE-01', seatLabels: ['A1'] });
+    expect(admit1.status).toBe(200);
+    expect(admit1.body.status).toBe('VALID');
+    expect(admit1.body.admittedSeats).toEqual(['A1']);
+    expect(admit1.body.checkedInCount).toBe(1);
+    expect(admit1.body.remainingCount).toBe(1);
+    expect(admit1.body.remainingSeats).toEqual(['A2']);
+
+    // Re-admitting A1 alone is rejected as ALREADY_USED
+    const dupSeatA1 = await request(ctx.app)
+      .post('/api/gate/validate/group-admit')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ qrToken, gateId: 'GATE-01', seatLabels: ['A1'] });
+    expect(dupSeatA1.status).toBe(200);
+    expect(dupSeatA1.body.status).toBe('ALREADY_USED');
+
+    // 2nd scan when late member A2 arrives: shows A1 entered & A2 waiting
+    const gateScan2 = await request(ctx.app)
+      .post('/api/gate/validate')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ qrToken, gateId: 'GATE-02' });
+    expect(gateScan2.status).toBe(200);
+    expect(gateScan2.body.status).toBe('GROUP_CHECKIN');
+    expect(gateScan2.body.checkedInSeats).toHaveLength(1);
+    expect(gateScan2.body.checkedInSeats[0].seatLabel).toBe('A1');
+    expect(gateScan2.body.remainingSeats).toEqual(['A2']);
+
+    // Admit remaining member A2
+    const admit2 = await request(ctx.app)
+      .post('/api/gate/validate/group-admit')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ qrToken, gateId: 'GATE-02', seatLabels: ['A2'] });
+    expect(admit2.status).toBe(200);
+    expect(admit2.body.status).toBe('VALID');
+    expect(admit2.body.checkedInCount).toBe(2);
+    expect(admit2.body.remainingCount).toBe(0);
+
+    // 3rd scan after all members entered -> ALREADY_USED
+    const gateScan3 = await request(ctx.app)
+      .post('/api/gate/validate')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ qrToken, gateId: 'GATE-01' });
+    expect(gateScan3.status).toBe(200);
+    expect(gateScan3.body.status).toBe('ALREADY_USED');
+    expect(gateScan3.body.passType).toBe('group');
+    expect(gateScan3.body.seatCount).toBe(2);
   });
 });
 

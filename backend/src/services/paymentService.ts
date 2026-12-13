@@ -6,7 +6,7 @@ import {
   NotFoundError,
   ValidationError
 } from '../domain/errors';
-import type { Booking, Payment, Ticket } from '../domain/types';
+import type { Booking, Payment, Ticket, TicketPassMode } from '../domain/types';
 import type {
   IBookingRepository,
   IEventRepository,
@@ -14,6 +14,22 @@ import type {
   ISeatRepository
 } from '../repositories/interfaces';
 import type { TicketService } from './ticketService';
+import { logger } from '../utils/logger';
+import { withRetry } from '../utils/retry';
+
+export interface RazorpayWebhookPayload {
+  id?: string;
+  event?: string;
+  payload?: {
+    payment?: {
+      entity?: {
+        id?: string;
+        order_id?: string;
+        amount?: number;
+      };
+    };
+  };
+}
 
 export interface CreateOrderResult {
   payment: Payment;
@@ -91,23 +107,47 @@ export class PaymentService {
       const auth = Buffer.from(
         `${this.razorpayKeyId}:${this.razorpayKeySecret}`
       ).toString('base64');
-      const res = await fetch('https://api.razorpay.com/v1/orders', {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${auth}`,
-          'Content-Type': 'application/json'
+      const data = await withRetry(
+        async () => {
+          const res = await fetch('https://api.razorpay.com/v1/orders', {
+            method: 'POST',
+            headers: {
+              Authorization: `Basic ${auth}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              amount: amountPaise,
+              currency: 'INR',
+              receipt: `booking_${bookingId}`
+            }),
+            signal: AbortSignal.timeout(8000)
+          });
+          if (res.status >= 500 || res.status === 429) {
+            const err = new Error(`Razorpay transient HTTP ${res.status}`) as Error & {
+              status: number;
+            };
+            err.status = res.status;
+            throw err;
+          }
+          if (!res.ok) {
+            const text = await res.text();
+            throw new ValidationError(`Razorpay order creation failed: ${text}`);
+          }
+          return (await res.json()) as { id: string };
         },
-        body: JSON.stringify({
-          amount: amountPaise,
-          currency: 'INR',
-          receipt: `booking_${bookingId}`
-        })
-      });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new ValidationError(`Razorpay order creation failed: ${text}`);
-      }
-      const data = (await res.json()) as { id: string };
+        {
+          maxAttempts: 3,
+          baseDelayMs: 250,
+          onRetry: (attempt, err, delayMs) => {
+            logger.warn('Retrying Razorpay createOrder request after transient failure', {
+              bookingId,
+              attempt,
+              delayMs,
+              error: err instanceof Error ? err.message : String(err)
+            });
+          }
+        }
+      );
       orderId = data.id;
       mode = 'razorpay_live_test';
     }
@@ -134,6 +174,7 @@ export class PaymentService {
       razorpayOrderId: string;
       razorpayPaymentId: string;
       razorpaySignature: string;
+      ticketMode?: TicketPassMode;
     }
   ): Promise<VerifyPaymentResult> {
     if (
@@ -166,13 +207,27 @@ export class PaymentService {
       throw new ValidationError('Invalid Razorpay payment signature');
     }
 
+    const existingWithPaymentId = this.paymentRepository.findByPaymentId(input.razorpayPaymentId);
+    if (existingWithPaymentId && existingWithPaymentId.id !== payment.id) {
+      throw new ConflictError('Razorpay payment ID has already been applied to another booking');
+    }
+
+    const resolvedTicketMode: TicketPassMode =
+      input.ticketMode === 'group' ? 'group' : booking.ticketMode ?? 'individual';
+    if (input.ticketMode) {
+      this.bookingRepository.updateTicketMode?.(booking.id, resolvedTicketMode);
+    }
+
     const confirmed = this.confirmPaymentAndBookingInTx(
       payment.id,
       booking.id,
       input.razorpayPaymentId
     );
 
-    const tickets = await this.ticketService.issueTicketsForBooking(booking.id);
+    const tickets = await this.ticketService.issueTicketsForBooking(
+      booking.id,
+      resolvedTicketMode
+    );
 
     return {
       ...confirmed,
@@ -197,24 +252,19 @@ export class PaymentService {
       throw new ValidationError('Invalid Razorpay webhook signature');
     }
 
-    let payload: {
-      event?: string;
-      payload?: {
-        payment?: {
-          entity?: {
-            id?: string;
-            order_id?: string;
-            amount?: number;
-          };
-        };
-      };
-    };
+    let payload: RazorpayWebhookPayload;
     try {
-      payload = JSON.parse(rawBody);
+      payload = JSON.parse(rawBody) as RazorpayWebhookPayload;
     } catch {
       throw new ValidationError('Malformed webhook JSON payload');
     }
 
+    return this.processVerifiedWebhookPayload(payload);
+  }
+
+  async processVerifiedWebhookPayload(
+    payload: RazorpayWebhookPayload
+  ): Promise<{ processed: boolean; idempotent?: boolean; event?: string }> {
     const eventType = payload.event || '';
     const entity = payload.payload?.payment?.entity;
     if (!entity?.order_id) {
@@ -227,7 +277,7 @@ export class PaymentService {
     }
 
     if (eventType === 'payment.captured') {
-      if (payment.status === 'CAPTURED') {
+      if (payment.status === 'CAPTURED' || payment.status === 'REFUNDED') {
         return { processed: true, idempotent: true, event: eventType };
       }
       if (typeof entity.amount === 'number' && entity.amount !== payment.amountPaise) {
@@ -245,7 +295,7 @@ export class PaymentService {
 
     if (eventType === 'payment.failed') {
       runInTransaction(this.db, () => {
-        if (payment.status === 'CAPTURED') return;
+        if (payment.status === 'CAPTURED' || payment.status === 'REFUNDED') return;
         this.paymentRepository.updateStatus(payment.id, 'FAILED', entity.id ?? null);
         const booking = this.bookingRepository.findById(payment.bookingId);
         if (booking && booking.status === 'pending_payment') {
@@ -258,6 +308,94 @@ export class PaymentService {
     }
 
     return { processed: false, event: eventType };
+  }
+
+  async refundPayment(
+    userId: number,
+    role: string,
+    bookingId: number
+  ): Promise<{ booking: Booking; payment: Payment; idempotent?: boolean }> {
+    const currentPayment = this.paymentRepository.findByBookingId(bookingId);
+    if (
+      process.env.RAZORPAY_USE_LIVE_API === 'true' &&
+      currentPayment?.status === 'CAPTURED' &&
+      currentPayment.paymentId
+    ) {
+      const auth = Buffer.from(`${this.razorpayKeyId}:${this.razorpayKeySecret}`).toString('base64');
+      await withRetry(
+        async () => {
+          const response = await fetch(
+            `https://api.razorpay.com/v1/payments/${encodeURIComponent(currentPayment.paymentId!)}/refund`,
+            {
+              method: 'POST',
+              headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ amount: currentPayment.amountPaise }),
+              signal: AbortSignal.timeout(8000)
+            }
+          );
+          if (response.status >= 500 || response.status === 429) {
+            const error = new Error(`Razorpay refund transient HTTP ${response.status}`) as Error & { status: number };
+            error.status = response.status;
+            throw error;
+          }
+          if (!response.ok) {
+            throw new ValidationError(`Razorpay refund failed: ${await response.text()}`);
+          }
+          return response.json();
+        },
+        { maxAttempts: 3, baseDelayMs: 250 }
+      );
+    }
+
+    return runInTransaction(this.db, () => {
+      const booking = this.bookingRepository.findById(bookingId);
+      if (!booking) {
+        throw new NotFoundError('Booking not found');
+      }
+      if (role !== 'admin' && booking.userId !== userId) {
+        throw new ForbiddenError('You do not have access to refund this booking');
+      }
+
+      const payment = this.paymentRepository.findByBookingId(bookingId);
+      if (!payment) {
+        throw new NotFoundError('No payment record found for this booking');
+      }
+
+      if (payment.status === 'REFUNDED') {
+        return { booking, payment, idempotent: true };
+      }
+      if (payment.status !== 'CAPTURED') {
+        throw new ConflictError(`Cannot refund payment in status ${payment.status}`);
+      }
+
+      if (booking.status === 'confirmed') {
+        this.seatRepository.releaseSeatsByBookingId(booking.id);
+        this.bookingRepository.updateStatus(booking.id, 'cancelled');
+        this.eventRepository.syncAvailableSeatsCount(booking.eventId);
+      }
+
+      const refundId = payment.refundId ?? `rfnd_${crypto.randomBytes(6).toString('hex')}`;
+      const refundedAt = new Date().toISOString();
+      const refundedPayment = this.paymentRepository.markRefunded(
+        payment.id,
+        refundId,
+        refundedAt
+      );
+      const updatedBooking = this.bookingRepository.findById(booking.id) ?? booking;
+
+      if (!refundedPayment) {
+        throw new Error('Failed to persist payment refund status');
+      }
+
+      logger.info('Payment refunded successfully', {
+        userId,
+        bookingId,
+        paymentId: payment.paymentId ?? undefined,
+        refundId
+      });
+
+      return { booking: updatedBooking, payment: refundedPayment };
+    });
   }
 
   getPaymentByBookingId(
@@ -285,7 +423,12 @@ export class PaymentService {
    */
   async simulateTestPayment(
     userId: number,
-    input: { bookingId: number; razorpayOrderId: string; outcome: 'success' | 'failure' }
+    input: {
+      bookingId: number;
+      razorpayOrderId: string;
+      outcome: 'success' | 'failure';
+      ticketMode?: TicketPassMode;
+    }
   ): Promise<VerifyPaymentResult | { failed: true; message: string }> {
     if (process.env.RAZORPAY_USE_LIVE_API === 'true') {
       throw new ForbiddenError('Test payment simulation is disabled in live API mode');
@@ -324,7 +467,8 @@ export class PaymentService {
       bookingId: input.bookingId,
       razorpayOrderId: input.razorpayOrderId,
       razorpayPaymentId: paymentId,
-      razorpaySignature: signature
+      razorpaySignature: signature,
+      ticketMode: input.ticketMode
     });
   }
 
@@ -395,7 +539,7 @@ export class PaymentService {
   }
 }
 
-function safeHexEqual(a: string, b: string): boolean {
+export function safeHexEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
   const bufB = Buffer.from(b, 'utf8');
   if (bufA.length !== bufB.length) return false;

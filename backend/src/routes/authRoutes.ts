@@ -7,11 +7,14 @@ import type { AuthService } from '../services/authService';
 export function createAuthRouter(
   authService: AuthService,
   userRepository?: IUserRepository,
-  authenticate?: RequestHandler
+  authenticate?: RequestHandler,
+  idempotencyMiddleware?: RequestHandler
 ): Router {
   const router = Router();
+  const withIdempotency: RequestHandler =
+    idempotencyMiddleware ?? ((_req, _res, next) => next());
 
-  router.post('/register', async (req, res, next) => {
+  router.post('/register', withIdempotency, async (req, res, next) => {
     try {
       const result = await authService.register(req.body);
       res.status(201).json(result);
@@ -23,6 +26,28 @@ export function createAuthRouter(
   router.post('/login', async (req, res, next) => {
     try {
       const result = await authService.login(req.body);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/forgot-password', async (req, res, next) => {
+    try {
+      const result = await authService.requestPasswordReset(req.body?.email);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/reset-password', async (req, res, next) => {
+    try {
+      const result = await authService.resetPasswordWithCode({
+        email: req.body?.email,
+        code: req.body?.code,
+        newPassword: req.body?.newPassword
+      });
       res.status(200).json(result);
     } catch (error) {
       next(error);

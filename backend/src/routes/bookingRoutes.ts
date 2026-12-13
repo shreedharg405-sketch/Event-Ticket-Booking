@@ -14,8 +14,11 @@ function parseIdParam(rawId: string | string[] | undefined, label: string): numb
 
 export function createBookingRouter(
   bookingService: BookingService,
-  authenticate: RequestHandler
+  authenticate: RequestHandler,
+  idempotencyMiddleware?: RequestHandler
 ): Router {
+  const withIdempotency: RequestHandler =
+    idempotencyMiddleware ?? ((_req, _res, next) => next());
   const router = Router();
 
   router.use(authenticate);
@@ -43,7 +46,7 @@ export function createBookingRouter(
     }
   });
 
-  router.post('/:id/cancel', (req: AuthenticatedRequest, res, next) => {
+  router.post('/:id/cancel', withIdempotency, (req: AuthenticatedRequest, res, next) => {
     try {
       const bookingId = parseIdParam(req.params.id, 'booking ID');
       const result = bookingService.cancelBooking(req.user!.userId, bookingId);
