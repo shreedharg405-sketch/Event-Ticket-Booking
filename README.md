@@ -112,12 +112,12 @@ npm run build
 
 ---
 
-## 4. Cloud Deployment (100% Free on Cloudflare Workers + D1)
+## 4. Cloud Deployment (100% Free on Cloudflare Pages + Functions + D1)
 
-Both the React/Three.js frontend and the `/api/*` backend run together in a single **Cloudflare Worker** backed by **Cloudflare D1** (SQLite) on Cloudflare's Free Tier — no paid server required:
+Both the React/Three.js frontend and the `/api/*` backend run together on **Cloudflare Pages** with **Pages Functions** backed by **Cloudflare D1** (SQLite) on Cloudflare's Free Tier (`https://event-ticket-booking.pages.dev`):
 
-- **Worker & Assets Config**: [frontend/wrangler.jsonc](./frontend/wrangler.jsonc) (`not_found_handling: single-page-application`, `run_worker_first: ["/api/*"]`, D1 binding `DB`).
-- **Worker API Entrypoint**: [frontend/worker/index.ts](./frontend/worker/index.ts) (Hono REST API + Web Crypto PBKDF2/HS256 auth + D1 atomic seat holds & gate validation + idempotent demo seeding).
+- **Pages & D1 Config**: [frontend/wrangler.jsonc](./frontend/wrangler.jsonc) (`pages_build_output_dir: "./dist"`, D1 binding `DB`).
+- **Pages Function Entrypoint**: [frontend/functions/api/[[path]].ts](./frontend/functions/api/%5B%5Bpath%5D%5D.ts) routing `/api/*` to the Hono + D1 API in [frontend/worker/index.ts](./frontend/worker/index.ts) (Web Crypto PBKDF2/HS256 auth, D1 atomic seat holds & gate validation, and idempotent demo seeding).
 - **D1 Migrations**: [frontend/migrations/0001_init.sql](./frontend/migrations/0001_init.sql).
 
 ### Deploy via Wrangler CLI
@@ -127,10 +127,10 @@ cd frontend
 npx wrangler d1 migrations apply event-ticket-booking-db --remote
 npm run deploy
 # Set production secrets once (never committed to git):
-# npx wrangler secret put JWT_SECRET
-# npx wrangler secret put RAZORPAY_KEY_SECRET
-# npx wrangler secret put RAZORPAY_WEBHOOK_SECRET
-# npx wrangler secret put QR_SIGNING_SECRET
+# npx wrangler pages secret put JWT_SECRET --project-name=event-ticket-booking
+# npx wrangler pages secret put RAZORPAY_KEY_SECRET --project-name=event-ticket-booking
+# npx wrangler pages secret put RAZORPAY_WEBHOOK_SECRET --project-name=event-ticket-booking
+# npx wrangler pages secret put QR_SIGNING_SECRET --project-name=event-ticket-booking
 ```
 
 > *(Optional)* A Render blueprint ([render.yaml](./render.yaml)) is also preserved if you prefer hosting the standalone Node/Express `backend/` separately.

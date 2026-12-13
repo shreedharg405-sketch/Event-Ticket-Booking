@@ -1,5 +1,5 @@
 export interface WorkerEnv {
-  ASSETS: Fetcher;
+  ASSETS?: Fetcher;
   DB: D1Database;
   APP_ENV?: string;
   JWT_SECRET?: string;

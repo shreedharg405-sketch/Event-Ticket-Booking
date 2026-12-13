@@ -1,29 +1,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "event-ticket-booking",
+  "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-13",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "./worker/index.ts",
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "event-ticket-booking-db",
-      "database_id": "d7abfde3-1fbc-4b44-a102-e8ac37e5966b",
-      "migrations_dir": "migrations"
+      "database_id": "d7abfde3-1fbc-4b44-a102-e8ac37e5966b"
     }
   ],
-  "observability": {
-    "enabled": true,
-    "traces": {
-      "enabled": true
-    }
-  },
   "vars": {
     "APP_ENV": "production",
     "RAZORPAY_KEY_ID": "rzp_test_eventpulse_demo",

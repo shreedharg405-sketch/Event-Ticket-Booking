@@ -41,12 +41,17 @@ app.route('/api/admin', createAdminRoutes());
 
 app.all('/api/*', (c) => c.json({ error: 'API endpoint not found' }, 404));
 
+export { app as apiApp };
+
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/') || url.pathname === '/api') {
       return app.fetch(request, env, ctx);
     }
-    return env.ASSETS.fetch(request);
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+    return new Response('Not found', { status: 404 });
   }
 };
