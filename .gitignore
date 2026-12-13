@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+.wrangler/
 *.tsbuildinfo
 *.db
 *.sqlite

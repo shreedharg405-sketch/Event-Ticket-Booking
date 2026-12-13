@@ -112,26 +112,28 @@ npm run build
 
 ---
 
-## 4. Production Deployment (Render Backend + Cloudflare Pages Frontend)
+## 4. Cloud Deployment (100% Free on Cloudflare Workers + D1)
 
-### Backend on Render
-1. In the **Render Dashboard**, click **New + -> Blueprint** (or **New Web Service**) and connect your GitHub repository (`Event-Ticket-Booking`).
-2. Render detects [render.yaml](./render.yaml) automatically:
-   - **Root Directory**: `backend`
-   - **Node Version**: `>=22.5.0` (configured via `backend/.node-version` & `backend/package.json` `engines`)
-   - **Build Command**: `npm install && npm run build`
-   - **Start Command**: `npm run start`
-   - **Health Check Path**: `/api/health`
-3. Set `CORS_ORIGIN` to your Cloudflare frontend URL (comma-separated origins and `*.workers.dev` / `*.pages.dev` wildcards are supported).
-4. Note your live Render backend URL (for example `https://event-ticket-booking-api.onrender.com`).
+Both the React/Three.js frontend and the `/api/*` backend run together in a single **Cloudflare Worker** backed by **Cloudflare D1** (SQLite) on Cloudflare's Free Tier — no paid server required:
 
-### Frontend on Cloudflare (Workers Static Assets)
-1. In the **Cloudflare Dashboard**, go to **Workers & Pages -> Create -> Import a repository** and connect the `Event-Ticket-Booking` GitHub repository:
-   - **Root directory**: `frontend`
-   - **Build command**: `npm run build`
-   - **Deploy command**: `npx wrangler deploy`
-   - Configured via [frontend/wrangler.jsonc](./frontend/wrangler.jsonc) and [frontend/worker/index.ts](./frontend/worker/index.ts), which serves the Vite SPA (`not_found_handling: single-page-application`) and proxies `/api/*` to `BACKEND_URL` (set `BACKEND_URL` in Worker Variables to your live Render URL).
-2. *(Optional alternative — Cloudflare Pages)*: Set **Build command** `npm run build`, **Build output directory** `dist`, and `VITE_API_URL=https://<your-render-service>.onrender.com/api` ([frontend/public/_redirects](./frontend/public/_redirects) handles SPA routing).
+- **Worker & Assets Config**: [frontend/wrangler.jsonc](./frontend/wrangler.jsonc) (`not_found_handling: single-page-application`, `run_worker_first: ["/api/*"]`, D1 binding `DB`).
+- **Worker API Entrypoint**: [frontend/worker/index.ts](./frontend/worker/index.ts) (Hono REST API + Web Crypto PBKDF2/HS256 auth + D1 atomic seat holds & gate validation + idempotent demo seeding).
+- **D1 Migrations**: [frontend/migrations/0001_init.sql](./frontend/migrations/0001_init.sql).
+
+### Deploy via Wrangler CLI
+
+```bash
+cd frontend
+npx wrangler d1 migrations apply event-ticket-booking-db --remote
+npm run deploy
+# Set production secrets once (never committed to git):
+# npx wrangler secret put JWT_SECRET
+# npx wrangler secret put RAZORPAY_KEY_SECRET
+# npx wrangler secret put RAZORPAY_WEBHOOK_SECRET
+# npx wrangler secret put QR_SIGNING_SECRET
+```
+
+> *(Optional)* A Render blueprint ([render.yaml](./render.yaml)) is also preserved if you prefer hosting the standalone Node/Express `backend/` separately.
 
 ---
 
