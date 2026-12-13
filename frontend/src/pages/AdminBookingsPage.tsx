@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BarChart3, DollarSign, ScanLine, Ticket, Users } from 'lucide-react';
-import { ValidatorAccountsPanel } from '../components/ValidatorAccountsPanel';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import type { AdminBookingsSummary, BookingItem } from '../types';
@@ -48,7 +47,7 @@ export const AdminBookingsPage: React.FC<AdminBookingsPageProps> = ({
             Bookings &amp; Sales Overview
           </h1>
           <p className="mt-1 text-sm text-stone-500">
-            Monitor revenue, confirmed ticket sales, gate validator staff, and reservation statuses.
+            Monitor revenue, confirmed ticket sales, and reservation statuses.
           </p>
         </div>
         {onOpenValidator && (
@@ -103,8 +102,6 @@ export const AdminBookingsPage: React.FC<AdminBookingsPageProps> = ({
           </div>
         </div>
       )}
-
-      <ValidatorAccountsPanel onNotify={onNotify} />
 
       {loading ? (
         <div className="h-48 animate-pulse rounded-2xl border border-stone-200 bg-stone-100" />
