@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   Box,
@@ -13,7 +13,12 @@ import { useBackNavigation } from '../hooks/useBackNavigation';
 import { api } from '../services/api';
 import type { BookingItem, EventItem, EventSeatItem } from '../types';
 import { Auditorium2D } from './auditorium/Auditorium2D';
-import { Auditorium3D, detectWebGLSupport } from './auditorium/Auditorium3D';
+import { detectWebGLSupport } from './auditorium/webglSupport';
+const Auditorium3D = lazy(() =>
+  import('./auditorium/Auditorium3D').then(({ Auditorium3D: Component }) => ({
+    default: Component
+  }))
+);
 import { KeyboardSeatPicker } from './auditorium/KeyboardSeatPicker';
 import { OpenVenueZoneSelector } from './auditorium/OpenVenueZoneSelector';
 import { SeatSelectionSummary } from './auditorium/SeatSelectionSummary';
@@ -522,6 +527,7 @@ export const SeatSelectionModal: React.FC<SeatSelectionModalProps> = ({
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
                         >
+                          <Suspense fallback={<div className="flex h-[400px] items-center justify-center rounded-2xl border border-[#E2E5E9] bg-[#F5F2EA] text-sm font-medium text-[#273449]">Loading 3D auditorium…</div>}>
                           <Auditorium3D
                             event={event}
                             layout={auditoriumLayout}
@@ -533,6 +539,7 @@ export const SeatSelectionModal: React.FC<SeatSelectionModalProps> = ({
                             onToggleSeat={toggleSeat}
                             onWebGLUnavailable={() => setViewMode('2d')}
                           />
+                          </Suspense>
                         </motion.div>
                       )
                     ) : (

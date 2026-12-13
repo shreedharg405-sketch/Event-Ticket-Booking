@@ -11,42 +11,36 @@ import type { EventItem, EventSeatItem } from '../src/types';
 
 // Mock the WebGL Canvas wrapper so jsdom tests exercise real 3D mode selection,
 // category pricing, and validation without requiring a GPU driver.
-vi.mock('../src/components/auditorium/Auditorium3D', async () => {
-  const actual = await vi.importActual<
-    typeof import('../src/components/auditorium/Auditorium3D')
-  >('../src/components/auditorium/Auditorium3D');
-  return {
-    ...actual,
-    Auditorium3D: ({
-      layout,
-      selectedIds,
-      onToggleSeat,
-      onSelectPreset
-    }: {
-      layout: ReturnType<typeof buildAuditoriumLayout>;
-      selectedIds: number[];
-      onToggleSeat: (seat: EventSeatItem) => void;
-      onSelectPreset: (id: string) => void;
-    }) => (
-      <div data-testid="mock-auditorium-3d">
-        <button type="button" onClick={() => onSelectPreset('vip')}>
-          Camera VIP
+vi.mock('../src/components/auditorium/Auditorium3D', () => ({
+  Auditorium3D: ({
+    layout,
+    selectedIds,
+    onToggleSeat,
+    onSelectPreset
+  }: {
+    layout: ReturnType<typeof buildAuditoriumLayout>;
+    selectedIds: number[];
+    onToggleSeat: (seat: EventSeatItem) => void;
+    onSelectPreset: (id: string) => void;
+  }) => (
+    <div data-testid="mock-auditorium-3d">
+      <button type="button" onClick={() => onSelectPreset('vip')}>
+        Camera VIP
+      </button>
+      {layout.nodes.map((node) => (
+        <button
+          key={node.seat.id}
+          type="button"
+          data-seat-id={node.seat.id}
+          data-selected={selectedIds.includes(node.seat.id)}
+          onClick={() => onToggleSeat(node.seat)}
+        >
+          3D-{node.seat.seatLabel}
         </button>
-        {layout.nodes.map((node) => (
-          <button
-            key={node.seat.id}
-            type="button"
-            data-seat-id={node.seat.id}
-            data-selected={selectedIds.includes(node.seat.id)}
-            onClick={() => onToggleSeat(node.seat)}
-          >
-            3D-{node.seat.seatLabel}
-          </button>
-        ))}
-      </div>
-    )
-  };
-});
+      ))}
+    </div>
+  )
+}));
 
 const SAMPLE_EVENT: EventItem = {
   id: 1,

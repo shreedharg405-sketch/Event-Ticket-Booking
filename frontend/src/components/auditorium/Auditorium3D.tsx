@@ -11,29 +11,13 @@ import {
 } from './CameraControls3D';
 import { SeatingSection3D } from './SeatingSection3D';
 import { Stage3D } from './Stage3D';
+import { detectWebGLSupport } from './webglSupport';
 import type {
   AuditoriumLayout,
   CameraPreset,
   SeatTier,
   SectionFocusId
 } from './seatLayout3D';
-
-export function detectWebGLSupport(): boolean {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return false;
-  }
-  try {
-    const canvas = document.createElement('canvas');
-    return Boolean(
-      window.WebGLRenderingContext &&
-        (canvas.getContext('webgl2') ||
-          canvas.getContext('webgl') ||
-          canvas.getContext('experimental-webgl'))
-    );
-  } catch {
-    return false;
-  }
-}
 
 interface Auditorium3DProps {
   event: EventItem;

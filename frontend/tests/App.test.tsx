@@ -73,14 +73,17 @@ describe('Frontend App', () => {
       vi.useRealTimers();
     }
 
-    // Wait for Framer Motion AnimatePresence exit transition to unmount
-    await vi.waitFor(
+    // Flush Framer Motion AnimatePresence exit transition inside act(...) cleanly
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    });
+    await waitFor(
       () => {
         expect(
           screen.queryByRole('status', { name: /EventPulse brand introduction/i })
         ).not.toBeInTheDocument();
       },
-      { timeout: 2000 }
+      { timeout: 1500 }
     );
 
     // Switching tabs in Login/Register does not replay the intro
