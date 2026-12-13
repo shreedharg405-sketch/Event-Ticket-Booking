@@ -1,0 +1,21 @@
+{
+  "name": "event-ticket-booking",
+  "compatibility_date": "2026-12-13",
+  "main": "./worker/index.ts",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "BACKEND_URL": "https://event-ticket-booking-api.onrender.com"
+  }
+}
+

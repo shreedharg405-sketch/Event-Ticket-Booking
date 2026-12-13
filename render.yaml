@@ -14,7 +14,7 @@ services:
       - key: DB_PATH
         value: ./data/events.db
       - key: CORS_ORIGIN
-        value: https://event-ticket-booking.pages.dev,*.pages.dev
+        value: https://event-ticket-booking.pages.dev,*.workers.dev,*.pages.dev
       - key: JWT_SECRET
         generateValue: true
       - key: RAZORPAY_KEY_ID

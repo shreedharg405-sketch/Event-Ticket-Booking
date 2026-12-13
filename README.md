@@ -122,19 +122,16 @@ npm run build
    - **Build Command**: `npm install && npm run build`
    - **Start Command**: `npm run start`
    - **Health Check Path**: `/api/health`
-3. Set `CORS_ORIGIN` to your Cloudflare Pages URL (comma-separated origins and `*.pages.dev` wildcards are supported, e.g. `https://event-ticket-booking.pages.dev,*.pages.dev`).
+3. Set `CORS_ORIGIN` to your Cloudflare frontend URL (comma-separated origins and `*.workers.dev` / `*.pages.dev` wildcards are supported).
 4. Note your live Render backend URL (for example `https://event-ticket-booking-api.onrender.com`).
 
-### Frontend on Cloudflare Pages
-1. In the **Cloudflare Dashboard**, go to **Workers & Pages -> Create -> Pages -> Connect to Git** and choose the `Event-Ticket-Booking` repository.
-2. Configure the build settings:
-   - **Framework preset**: `Vite`
+### Frontend on Cloudflare (Workers Static Assets)
+1. In the **Cloudflare Dashboard**, go to **Workers & Pages -> Create -> Import a repository** and connect the `Event-Ticket-Booking` GitHub repository:
    - **Root directory**: `frontend`
    - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-3. Add the environment variable:
-   - `VITE_API_URL` = `https://<your-render-service>.onrender.com/api`
-4. SPA routing is handled by [frontend/public/_redirects](./frontend/public/_redirects).
+   - **Deploy command**: `npx wrangler deploy`
+   - Configured via [frontend/wrangler.jsonc](./frontend/wrangler.jsonc) and [frontend/worker/index.ts](./frontend/worker/index.ts), which serves the Vite SPA (`not_found_handling: single-page-application`) and proxies `/api/*` to `BACKEND_URL` (set `BACKEND_URL` in Worker Variables to your live Render URL).
+2. *(Optional alternative — Cloudflare Pages)*: Set **Build command** `npm run build`, **Build output directory** `dist`, and `VITE_API_URL=https://<your-render-service>.onrender.com/api` ([frontend/public/_redirects](./frontend/public/_redirects) handles SPA routing).
 
 ---
 
