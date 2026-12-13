@@ -93,7 +93,7 @@ describe('Gate Ticket Validator — Camera-Only QR Scanner', () => {
       expect(getUserMediaMock).toHaveBeenCalledWith(
         expect.objectContaining({
           video: expect.objectContaining({
-            facingMode: { ideal: 'environment' }
+            facingMode: { exact: 'environment' }
           })
         })
       );
@@ -102,6 +102,36 @@ describe('Gate Ticket Validator — Camera-Only QR Scanner', () => {
     expect(await screen.findByText('Scan Ticket QR')).toBeInTheDocument();
     unmount();
     expect(stopTrack).toHaveBeenCalled();
+  });
+
+  it('falls back to ideal environment or rear device when exact constraint is unavailable on desktop', async () => {
+    const overconstrained = new Error('Constraint not satisfied');
+    overconstrained.name = 'OverconstrainedError';
+
+    getUserMediaMock
+      .mockRejectedValueOnce(overconstrained)
+      .mockResolvedValueOnce({
+        getTracks: () => [{ stop: stopTrack }]
+      });
+
+    renderValidator();
+
+    await waitFor(() => {
+      expect(getUserMediaMock).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          video: expect.objectContaining({ facingMode: { exact: 'environment' } })
+        })
+      );
+      expect(getUserMediaMock).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          video: expect.objectContaining({ facingMode: { ideal: 'environment' } })
+        })
+      );
+    });
+
+    expect(await screen.findByText('Scan Ticket QR')).toBeInTheDocument();
   });
 
   it('shows camera permission error state cleanly when access is denied', async () => {

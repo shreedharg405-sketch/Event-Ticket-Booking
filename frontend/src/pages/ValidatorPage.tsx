@@ -93,14 +93,57 @@ export const ValidatorPage: React.FC<ValidatorPageProps> = ({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        },
-        audio: false
-      });
+      const acquireRearStream = async (): Promise<MediaStream> => {
+        try {
+          const exactStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { exact: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            },
+            audio: false
+          });
+          return exactStream;
+        } catch (err) {
+          const name = err instanceof Error ? err.name : '';
+          if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+            throw err;
+          }
+
+          // Try finding an explicitly labeled rear/back camera via enumerateDevices before falling back
+          if (typeof navigator.mediaDevices.enumerateDevices === 'function') {
+            const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+            const rearCameras = devices.filter(
+              (d) =>
+                d.kind === 'videoinput' &&
+                /back|rear|environment|world|trid/i.test(d.label) &&
+                !/front|selfie|user/i.test(d.label)
+            );
+            const preferredRear = rearCameras[rearCameras.length - 1];
+            if (preferredRear?.deviceId) {
+              return navigator.mediaDevices.getUserMedia({
+                video: {
+                  deviceId: { exact: preferredRear.deviceId },
+                  width: { ideal: 1280 },
+                  height: { ideal: 720 }
+                },
+                audio: false
+              });
+            }
+          }
+
+          return navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            },
+            audio: false
+          });
+        }
+      };
+
+      const stream = await acquireRearStream();
 
       streamRef.current = stream;
       if (videoRef.current) {
